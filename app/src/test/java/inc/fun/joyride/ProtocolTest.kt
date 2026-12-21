@@ -10,6 +10,7 @@ class ProtocolTest {
         assertEquals(540 to 1212, SkydiveVideo.captureSize(1080, 2426))
         assertEquals(1212 to 540, SkydiveVideo.captureSize(2426, 1080))
         assertEquals(540 to 540, SkydiveVideo.captureSize(1080, 1080))
+        assertEquals(1920 to 1080, SkydiveVideo.captureSize(1920, 1080, 1080))
     }
 
     @Test fun signalingRecognizesOnlyExplicitUsageLimits() {
@@ -125,7 +126,7 @@ class ProtocolTest {
         val tools = SkydiveSignaling.offer("sdp", SkydiveSignaling.Platform.MACOS_EVALUATION, false, true)
             .getJSONObject("session").getJSONArray("tools")
         val names = (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }
-        assertEquals(listOf("tv_volume", "tv_media", "tv_open_app", "tv_read_screen", "web_search", "live_web_search"), names)
+        assertEquals(listOf("tv_volume", "tv_media", "tv_open_app", "tv_app_search", "tv_read_screen", "web_search", "live_web_search"), names)
         assertFalse(tools.toString().contains("enum"))
         val answer = JSONObject("""{"session":{"id":"a"},"transport":{"type":"webrtc","sdp":"v=0"}}""")
         assertEquals("a", SkydiveSignaling.parse(answer).id())

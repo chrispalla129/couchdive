@@ -57,6 +57,10 @@ class SkydiveWindows : AccessibilityService() {
     // The remote's mic button goes straight to Google's assistant, so a spare button starts or stops Joyride.
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val key = remoteKey(this)
+        // A press from a real remote (not one Joyride injected) means the viewer is taking over.
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.keyCode != key &&
+            event.deviceId != android.view.KeyCharacterMap.VIRTUAL_KEYBOARD && event.device?.isVirtual == false)
+            SkydiveForeground.active?.remotePressed()
         if (learning || key == KeyEvent.KEYCODE_UNKNOWN || event.keyCode != key) return false
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             val session = SkydiveForeground.active

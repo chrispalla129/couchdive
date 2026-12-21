@@ -113,7 +113,10 @@ class SkydiveForeground : android.app.Service() {
         if (active === this) microphone?.mute(value)
     }
 
-    private fun captureSize() = SkydiveVideo.captureSize(screen.width(), screen.height())
+    // TVs send a few screenshots a second, so they can afford the full 1080p the model reads without downscaling.
+    private fun captureSize() = SkydiveVideo.captureSize(screen.width(), screen.height(),
+        if (packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK))
+            minOf(1080, minOf(screen.width(), screen.height())) / 2 * 2 else 540)
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -138,6 +141,16 @@ class SkydiveForeground : android.app.Service() {
         Log.i("Joyride", "Target window: " + (next?.app ?: "none"))
         target = next
         interruptInput()
+    }
+
+    private var pressedAt = 0L
+    /** A real remote press during a session: the viewer is taking over, so drop the AI's queued input. */
+    // The service rejects computer.input.nack ("Expected a valid computer-profile event"), so it isn't told.
+    fun remotePressed() {
+        interruptInput()
+        val now = SystemClock.uptimeMillis()
+        if (now - pressedAt > 2_000) Log.i("Joyride", "Viewer pressed a remote key")
+        pressedAt = now
     }
 
     fun interruptInput() {
@@ -226,6 +239,47 @@ class SkydiveForeground : android.app.Service() {
     /** Installed app names, for the model's briefing. */
     fun appNames() = launchable().map { it.loadLabel(packageManager).toString().trim() }.filter { it.isNotEmpty() }.distinct()
 
+    /** The installed app whose name best matches [query]; TV launcher entries first. */
+    private fun findApp(query: String): android.content.pm.ResolveInfo? {
+        fun norm(s: CharSequence) = s.toString().lowercase().filter { it.isLetterOrDigit() }
+        val want = norm(query)
+        if (want.isEmpty()) return null
+        val apps = launchable().map { it to norm(it.loadLabel(packageManager)) }
+        return (apps.firstOrNull { it.second == want } ?: apps.firstOrNull { it.second.startsWith(want) }
+            ?: apps.firstOrNull { it.second.isNotEmpty() && (want in it.second || it.second in want) })?.first
+    }
+
+    // YouTube apps (SmartTube) open a YouTube results link straight to their results; others may take a SEARCH intent.
+    private fun searchIntents(pkg: String, query: String) = listOf(
+        Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=" +
+            android.net.Uri.encode(query))).setPackage(pkg),
+        Intent(Intent.ACTION_SEARCH).setPackage(pkg).putExtra(android.app.SearchManager.QUERY, query))
+
+    /** The explicit search start for [pkg], or null. Targets the activity: its filter may lack the DEFAULT category. */
+    private fun searchStart(pkg: String, query: String) = searchIntents(pkg, query).firstNotNullOfOrNull { intent ->
+        packageManager.queryIntentActivities(intent, 0).firstOrNull()?.let {
+            intent.setClassName(pkg, it.activityInfo.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    /** Installed app names that open their own search results from a query, for the model's briefing. */
+    fun searchableNames() = launchable().filter { searchStart(it.activityInfo.packageName, "x") != null }
+        .map { it.loadLabel(packageManager).toString().trim() }.filter { it.isNotEmpty() }.distinct()
+
+    /** Opens an app's own search results without its on-screen keyboard. */
+    private fun appSearch(app: String, query: String): String {
+        val info = findApp(app) ?: return "No installed app matches \"$app\"."
+        val pkg = info.activityInfo.packageName
+        val label = info.loadLabel(packageManager)
+        if (query.isEmpty()) return "Give something to search for."
+        val intent = searchStart(pkg, query)
+            ?: return "$label has no search shortcut: open it with tv_open_app and use its own search screen."
+        ax.startActivity(intent)
+        Log.i("Joyride", "App search: $pkg ${intent.action}")
+        return "Asked $label to show its search results for \"$query\". Check the picture: the first result is " +
+            "usually highlighted, so press Return to play it or use the arrow keys to pick another."
+    }
+
     /** Opens the installed app whose name best matches [query]; TV launcher entries first. */
     private fun launchApp(query: String, spotlight: Boolean = true): Boolean {
         launcherArmed = 0
@@ -242,15 +296,13 @@ class SkydiveForeground : android.app.Service() {
             }
         }
         if (want.isEmpty()) return false
-        val apps = launchable().map { it to norm(it.loadLabel(packageManager)) }
-        val match = apps.firstOrNull { it.second == want } ?: apps.firstOrNull { it.second.startsWith(want) }
-            ?: apps.firstOrNull { it.second.isNotEmpty() && (want in it.second || it.second in want) }
+        val match = findApp(query)
         if (match == null) {
             controls?.announce("No app named $query")
             Log.i("Joyride", "Launch: no app matches \"$query\"")
             return false
         }
-        val info = match.first.activityInfo
+        val info = match.activityInfo
         ax.startActivity(Intent(Intent.ACTION_MAIN).setClassName(info.packageName, info.name)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
         // Only Spotlight is followed by a Return that would press Select in the app.
@@ -350,7 +402,8 @@ class SkydiveForeground : android.app.Service() {
     private fun tool(name: String, arguments: String, done: (Any?) -> Unit) {
         val args = runCatching { JSONObject(arguments) }.getOrElse { JSONObject() }
         Log.i("Joyride", "Tool $name ${args.keys().asSequence().toList()}")
-        done(when (name) {
+        // A failing tool must never take the session (or the app) down with it.
+        done(try { when (name) {
             "tv_volume" -> {
                 val direction = args.optString("direction").trim().lowercase()
                 val steps = args.optInt("steps", 1).coerceIn(1, 20)
@@ -366,8 +419,12 @@ class SkydiveForeground : android.app.Service() {
                 if (launchApp(it, spotlight = false)) "Opened $it." else "No installed app matches \"$it\"."
             }
             "tv_read_screen" -> readScreen()
+            "tv_app_search" -> appSearch(args.optString("app").trim(), args.optString("query").trim())
             "web_search", "live_web_search" -> return webSearch(args.optString("query").trim(), name == "live_web_search", done)
             else -> "Unknown tool $name."
+        } } catch (e: Exception) {
+            Log.w("Joyride", "Tool $name failed: ${e.javaClass.simpleName}")
+            "The tool failed."
         }.also { Log.i("Joyride", "Tool $name -> ${it.lineSequence().first().take(80)}") })
     }
 

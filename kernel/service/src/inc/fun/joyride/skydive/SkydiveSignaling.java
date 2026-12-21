@@ -148,6 +148,11 @@ final class SkydiveSignaling implements AutoCloseable {
                 "action", "string", "One of: play, pause, next, previous, fast_forward, rewind."))
             .put(tool("tv_open_app", "Open an installed app by name, from any screen.",
                 "name", "string", "The app's name, as in the installed apps list."))
+            .put(tool("tv_app_search", "Open an app's own search results for a query, without spelling it on the "
+                + "app's on-screen keyboard. Only some apps support it (the briefing lists them); it says so if not. "
+                + "To play something, search for it, then press Return on the highlighted first result.",
+                "app", "string", "The app's name, as in the installed apps list.",
+                "query", "string", "What to search for in that app."))
             .put(tool("tv_read_screen", "Read the text on the TV screen from the app itself: the highlighted item and "
                 + "everything else readable, top to bottom. Use it when text in the picture is small or unclear, or to "
                 + "confirm which item is highlighted."))

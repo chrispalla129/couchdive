@@ -163,7 +163,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 source.adaptOutputFormat(size.first, size.second, fps)
                 track = f.createVideoTrack("screen", source)
                 val sender = peer.addTransceiver(track, RtpTransceiver.RtpTransceiverInit(SEND_ONLY)).sender
-                SkydiveVideo.configure(sender)
+                SkydiveVideo.configure(sender, if (screenshots) 4_000_000 else 1_500_000)
                 channel = peer.createDataChannel("", DataChannel.Init().apply { negotiated = true; id = 0 })
                 channel!!.registerObserver(listener)
                 stage = "Offer"
@@ -190,7 +190,8 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 stage = "Answer"
                 calls.post("start", JSONObject().put("id", answer.id()).put("task", task).put("ink", ink)
                     .put("tv", screenshots)
-                    .put("apps", org.json.JSONArray(owner.appNames())))
+                    .put("apps", org.json.JSONArray(owner.appNames()))
+                    .put("searchable", org.json.JSONArray(owner.searchableNames())))
                 Description().also { peer.setRemoteDescription(it,
                     SessionDescription(SessionDescription.Type.ANSWER, answer.sdp())) }.await()
             } catch (e: SkydiveSignaling.Status) {

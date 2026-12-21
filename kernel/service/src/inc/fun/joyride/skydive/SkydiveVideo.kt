@@ -69,17 +69,17 @@ internal class SkydiveVideo(context: EglBase.Context,
         const val SOFTWARE_FPS = 10
 
         // Keep the same pixel budget in both orientations and even H.264 dimensions.
-        fun captureSize(width: Int, height: Int): Pair<Int, Int> {
-            val longEdge = 270 * maxOf(width, height) / minOf(width, height) * 2
-            return if (width > height) longEdge to 540 else 540 to longEdge
+        fun captureSize(width: Int, height: Int, shortEdge: Int = 540): Pair<Int, Int> {
+            val longEdge = shortEdge / 2 * maxOf(width, height) / minOf(width, height) * 2
+            return if (width > height) longEdge to shortEdge else shortEdge to longEdge
         }
 
         // Desktop commands use picture coordinates. On a slow connection
         // WebRTC should shed frames before changing the screen geometry.
-        fun configure(sender: RtpSender) {
+        fun configure(sender: RtpSender, maxBitrate: Int = 1_500_000) {
             val params = sender.parameters
             params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
-            params.encodings.forEach { it.maxBitrateBps = 1_500_000 }
+            params.encodings.forEach { it.maxBitrateBps = maxBitrate }
             if (!sender.setParameters(params)) android.util.Log.w("Joyride", "Using WebRTC default rate control")
         }
     }

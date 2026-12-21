@@ -51,6 +51,8 @@ const TV_BRIEFING = 'Device note, no reply needed: this screen is an Android TV 
   'pressing Return. When you cannot, press one arrow at a time and look after each. ' +
   'Menus usually sit at the left edge: press Left until the side menu opens, then Up or Down. ' +
   'You have TV tools; use them instead of keys or menus whenever they fit. tv_open_app opens an app from any screen. ' +
+  'tv_app_search opens an app\'s search results for a query directly, so prefer it to ' +
+  'spelling on an app\'s letter grid whenever the app supports it. ' +
   'tv_volume changes the volume (you CAN change it; never say you cannot, and never open settings for it). ' +
   'tv_media plays, pauses or skips; each action does only that one thing, so call it once and do not repeat it to check. ' +
   'tv_read_screen returns the screen\'s text from the app, with the highlighted item marked: use it when the picture is ' +
@@ -81,8 +83,10 @@ async function start(config) {
     ready:() => {
       activate();
       if (voice && config.tv === true) {
-        const apps = Array.isArray(config.apps) && config.apps.length
-          ? ' Installed apps: ' + config.apps.slice(0, 80).join(', ') + '.' : '';
+        const apps = (Array.isArray(config.apps) && config.apps.length
+          ? ' Installed apps: ' + config.apps.slice(0, 80).join(', ') + '.' : '') +
+          (Array.isArray(config.searchable) && config.searchable.length
+          ? ' Apps that support tv_app_search: ' + config.searchable.slice(0, 40).join(', ') + '.' : '');
         session.append(TV_BRIEFING + apps).then(() => nativeLog('TV briefing delivered'),
           error => nativeLog('TV briefing failed: ' + error.message));
       }
