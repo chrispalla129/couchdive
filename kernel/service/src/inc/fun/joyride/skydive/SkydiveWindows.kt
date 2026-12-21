@@ -18,6 +18,7 @@ import inc.`fun`.joyride.StartWidget
 
 class SkydiveWindows : AccessibilityService() {
     companion object {
+        private val VOLUME_KEYS = setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE)
         var instance: SkydiveWindows? = null
             private set
         // While Joyride's button picker is open, every key goes to the picker.
@@ -57,8 +58,9 @@ class SkydiveWindows : AccessibilityService() {
     // The remote's mic button goes straight to Google's assistant, so a spare button starts or stops Joyride.
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val key = remoteKey(this)
-        // A press from a real remote (not one Joyride injected) means the viewer is taking over.
+        // A press from a real remote (not one Joyride injected) means the viewer is taking over, except volume.
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.keyCode != key &&
+            event.keyCode !in VOLUME_KEYS &&
             event.deviceId != android.view.KeyCharacterMap.VIRTUAL_KEYBOARD && event.device?.isVirtual == false)
             SkydiveForeground.active?.remotePressed()
         if (learning || key == KeyEvent.KEYCODE_UNKNOWN || event.keyCode != key) return false

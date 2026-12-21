@@ -26,17 +26,43 @@ Like Joyride, Joywatch needs access to OpenAI's Skydive, which is currently avai
 - **Waits for the screen to settle.** After each batch of actions, Joywatch reports back only once a picture taken at least 0.4 s after the last action has arrived (up to 1.5 s), so the AI doesn't act on a screen that hasn't caught up.
 - **The AI is told it's on a TV.** OpenAI's service only offers a macOS profile, so at the start of each session Joywatch sends a short note explaining the remote controls and listing your installed apps.
 - **TV tools.** TV sessions declare their own function tools to Skydive (`session.tools`), which the app answers: `tv_open_app` opens an installed app by name, `tv_volume` changes the volume (Android forwards it to an HDMI soundbar), `tv_media` plays, pauses or skips, `tv_app_search` opens an app's own search results without its letter grid (SmartTube through a YouTube search link; other apps through their search screen, where they have one), and `tv_read_screen` returns the app's readable text with the highlighted item marked (password fields are left out). Play and pause each do only one thing, so the AI can't fight a pause you made with the remote, and it's told to leave alone anything it didn't do.
+- **What's playing.** `tv_media` can also say what's playing and where it is, jump to a time, and skip by seconds, in apps that report it to Android. This needs one command: `adb shell cmd notification allow_listener inc.fun.joyride.debug/inc.fun.joyride.skydive.MediaListener`.
 - **Web search without the browser.** `web_search` searches OpenAI's cached copy of the web, which is quicker but can be out of date; `live_web_search` reads pages live, for news, scores, weather and schedules. Both go through the Codex endpoint on your ChatGPT sign-in with Codex's fast model, return a short text answer the AI repeats in its bubble, and count against your ChatGPT usage. "Searching the web..." shows while one runs; searches take about 4–5 seconds. **••• → Fast web search** asks for priority processing, which is faster but uses up your usage faster. Off by default.
 - **Your remote wins.** A press on the real remote during a session cancels the AI's queued actions. (The protocol's `computer.input.nack` would also tell the AI, but the service rejects it from this client.)
 - **Spotlight still works.** Cmd+Space, then an app's name, opens that app with nothing shown on screen. It also takes `volume up 3`, `volume down 2`, `mute`, `unmute`, `play` and `pause`, in case the AI skips the tools.
 
 ### Keeping video smooth
-Screen sharing made video stutter badly on the test TV: the GPU had to draw a second copy of the screen 60 times a second, and the TV dropped around 20 frames a second during playback. On TVs, Joywatch now:
-- **sends about 3 screenshots a second** through its accessibility service instead of mirroring the screen (Android allows accessibility screenshots at most every 333 ms), at the full 1920×1080 the model reads without downscaling (phones send 540p), so small text stays legible;
-- **hides its pointer overlay** after 5 seconds of inactivity, so the GPU doesn't blend a full-screen layer over the video;
-- **turns off WebRTC's echo canceller**, which had nothing to cancel because Joywatch never plays audio.
+Screen sharing made video stutter badly on the test TV, so on TVs Joywatch sends 1920×1080 pictures instead of mirroring the screen (phones send 540p). In menus these are ordinary accessibility screenshots, about 3 a second.
 
-With these changes, a session missed about 1 display frame in 12 seconds during YouTube playback, and Joywatch's own CPU use fell from about 65% to about 29% of one core (with the optimized `tv` build below). Moving the screenshots from 540p to 1080p raised it to about 23–44% during a session.
+While something plays, an ordinary screenshot can freeze the video. On the test TV the processor has to unpack a whole video frame for each one: about 0.1 s for 1440p and 0.5 s for 4K. Afterwards the video app skips frames for up to a second to catch up with its sound. TVs differ, so Joywatch uses the best way each one supports and steps down by itself if one stops working:
+
+| | How the AI sees a playing video | Used when |
+|---|---|---|
+| 1 | **Capture chip:** about 3 new pictures a second at 1280×720. No freezes in 14 s of 4K 60 fps video. | A TCL TV with the capture library, once you turn it on (below) |
+| 2 | **Screenshots:** about 3 a second | The TV answers a screenshot within 50 ms during video |
+| 3 | **Still picture:** the last picture is resent, with a new one every 30 seconds, after each action and when the AI asks | Everything else |
+
+**••• → Pictures during video** chooses between 2 and 3: *Automatic* measures the TV, *Smooth* always uses 3, and *Live* always uses 2. If video stutters during a session, choose *Smooth*. The capture chip is used first whenever it's on.
+
+**••• → Capture chip** appears only on TVs with TCL's capture library (`/system_ext/lib/libthal_display.so`). Only Android's debugging user may use that hardware, so:
+1. Turn on USB debugging in the TV's Developer options. The TV must also accept debugging on network port 5555, as the test TV does, even after a restart.
+2. Turn on **Capture chip**, and when the TV asks, tick "Always allow" and choose **Allow**.
+
+This gives Joywatch's own key debugging access to the TV, which is powerful: it can run any adb command. Joywatch uses it to take pictures with a small helper ([`kernel/tvcapture`](kernel/tvcapture/tvcapture.c)) and to let itself start after a restart. Turning the option off deletes the key. To also remove it from the TV's list, choose **Revoke USB debugging authorisations** in Developer options; that removes your computers too.
+
+Only the TCL QM851G has been tested, so 1 may not work on other TCL TVs, and 2 hasn't been tried on a TV that is fast enough for it. `adb logcat -s Joyride` shows which one is in use, on lines starting with `Pictures:`.
+
+Joywatch also shows a still pointer instead of an animated one, and turns off WebRTC's echo canceller, which had nothing to cancel because Joywatch never plays audio.
+
+### When the AI doesn't answer
+Voice and pictures share one connection to OpenAI. In one test session it collapsed from 4,000 to 30 kbps for about 40 seconds, and the AI did nothing in that time. So Joywatch now:
+- **puts voice first:** voice is marked as high priority and pictures are limited to 2 Mbps (previously 4). This helps when pictures crowd out your voice, not when the internet connection itself drops;
+- **says so on screen:** "Weak connection. I might not hear you." appears when the connection drops below 100 kbps or loses at least 10% of your voice for 2 seconds, and another message appears once it has been good for 5 seconds;
+- **keeps a log** of the connection, microphone loudness and what kind of thing the AI sent, because a TV can overwrite its own log within minutes. To read it:
+  ```sh
+  adb shell cat /sdcard/Android/data/inc.fun.joyride.debug/files/joyride.log
+  ```
+  It never contains audio, what you said or the AI's replies, but it does include web searches, names of apps the AI opened and keys it pressed. It stays on the TV, and older lines are dropped at about 256 KB (one previous file is kept).
 
 ### Encoder fallback
 Some TVs expose no hardware H.264 encoder to apps (the test TV's MediaTek chip registers only decoders), which made sessions fail with "H.264 failed". Joywatch falls back to Android's software encoder.
@@ -65,13 +91,17 @@ During a session, Joywatch shares screenshots and microphone audio with OpenAI. 
 ## TCL TVs
 
 TCL's startup manager (`TclAppBoot`) blocks apps from waking up in the background. Two consequences:
-- After installing an update, open Joywatch once before using the remote button. If **Joyride Controls** stays disconnected, turn it off and on again in Accessibility settings.
+- Accessibility services, including Joyride Controls and launchers like Projectivy, can stay off after a restart even though Settings shows them on. Turning on **Capture chip** fixes this for Joywatch. For any other app, or without the capture chip, run this once with the app's package name:
+  ```sh
+  adb shell "cmd appops set inc.fun.joyride.debug AUTO_START allow; cmd appops write-settings"
+  ```
+  Some older TCL firmware calls it `APP_AUTO_START`.
 - Avoid `adb shell uiautomator dump` and force-stopping apps that have accessibility services (including launchers like Projectivy). Both disconnect the services, and the startup manager may stop them from reconnecting.
 
 ## Known limitations
-- Copy-protected video (Netflix, for example) shows up black in screenshots, so the AI can't see it.
+- Copy-protected video (Netflix, for example) shows up black in screenshots, and the capture chip refuses it, so the AI can't see it.
 - Joywatch can't tell when the AI is thinking, because OpenAI's service sends no signal for it.
-- The AI sees about 3 pictures a second, so its picture can be up to a third of a second old after each action.
+- The AI sees about 3 pictures a second at best, so its picture can be up to a third of a second old after each action. With *Still picture* it can be up to 30 seconds old while a video plays, unless the AI asks for a new one.
 
 ## Develop
 
@@ -79,6 +109,7 @@ TCL's startup manager (`TclAppBoot`) blocks apps from waking up in the backgroun
 ./gradlew assembleDebug testDebugUnitTest   # debug build and unit tests
 node --test tests/*.test.mjs                 # protocol tests
 ./gradlew assembleTv                         # optimized TV build
+scripts/build-tvcapture.sh                   # rebuilds the capture helper; needs clang, not the NDK
 ```
 
 The debug build can be profiled with `simpleperf`; the `tv` build can't.

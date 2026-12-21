@@ -93,6 +93,11 @@ class ProtocolTest {
         assertTrue(reused.isDirect)
         assertEquals(fresh.remaining(), reused.capacity())
     }
+    @Test fun mediaClock() {
+        assertEquals("0:05", SkydiveMedia.clock(5_400))
+        assertEquals("12:34", SkydiveMedia.clock(754_000))
+        assertEquals("1:02:03", SkydiveMedia.clock(3_723_000))
+    }
     @Test fun searchStream() {
         val lines = sequenceOf("event: x", """data: {"type":"response.output_text.delta","delta":"Sunny, "}""",
             "data: not json", """data: {"type":"response.output_text.delta","delta":"20 C."}""",
@@ -126,7 +131,8 @@ class ProtocolTest {
         val tools = SkydiveSignaling.offer("sdp", SkydiveSignaling.Platform.MACOS_EVALUATION, false, true)
             .getJSONObject("session").getJSONArray("tools")
         val names = (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }
-        assertEquals(listOf("tv_volume", "tv_media", "tv_open_app", "tv_app_search", "tv_read_screen", "web_search", "live_web_search"), names)
+        assertEquals(listOf("tv_volume", "tv_media", "tv_open_app", "tv_app_search", "tv_read_screen",
+            "web_search", "live_web_search"), names)
         assertFalse(tools.toString().contains("enum"))
         val answer = JSONObject("""{"session":{"id":"a"},"transport":{"type":"webrtc","sdp":"v=0"}}""")
         assertEquals("a", SkydiveSignaling.parse(answer).id())

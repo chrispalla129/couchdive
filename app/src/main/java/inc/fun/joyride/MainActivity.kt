@@ -26,11 +26,14 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.ComponentActivity
 import inc.`fun`.joyride.art.*
+import inc.`fun`.joyride.skydive.SkydiveChip
 import inc.`fun`.joyride.skydive.SkydiveForeground
 import inc.`fun`.joyride.skydive.SkydiveSearch
+import inc.`fun`.joyride.skydive.SkydiveVideoPictures
 import inc.`fun`.joyride.skydive.SkydiveWindows
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.net.ConnectException
 import java.net.UnknownHostException
 
 class MainActivity : ComponentActivity() {
@@ -374,6 +377,35 @@ class MainActivity : ComponentActivity() {
             }.show()
     }
 
+    private fun pickVideoPictures() {
+        dialog = AlertDialog.Builder(this).setTitle(R.string.video_pictures_title)
+            .setSingleChoiceItems(R.array.video_pictures_choices, SkydiveVideoPictures.choice(this).ordinal) { picker, which ->
+                SkydiveVideoPictures.setChoice(this, SkydiveVideoPictures.Choice.entries[which])
+                picker.dismiss()
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun switchCaptureChip() {
+        if (SkydiveChip.enabled(this)) {
+            SkydiveChip.turnOff(this)
+            return Toast.makeText(this, R.string.capture_chip_disabled, Toast.LENGTH_LONG).show()
+        }
+        dialog = AlertDialog.Builder(this).setTitle(R.string.capture_chip_title).setMessage(R.string.capture_chip_help)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.capture_chip_continue) { _, _ ->
+                Thread {
+                    val failure = SkydiveChip.turnOn(applicationContext)
+                    main.post {
+                        Toast.makeText(applicationContext, when (failure) {
+                            null -> R.string.capture_chip_enabled
+                            is ConnectException -> R.string.capture_chip_no_adb
+                            else -> R.string.capture_chip_not_allowed
+                        }, Toast.LENGTH_LONG).show()
+                    }
+                }.start()
+            }.show()
+    }
+
     private fun options(anchor: View) {
         if (pendingStart || signing || popup != null) return
         val options = PopupMenu(this, anchor, Gravity.END, 0, R.style.InstantPopupMenu)
@@ -408,6 +440,18 @@ class MainActivity : ComponentActivity() {
                 val on = !SkydiveSearch.fast(this)
                 SkydiveSearch.setFast(this, on)
                 Toast.makeText(this, if (on) R.string.fast_search_enabled else R.string.fast_search_disabled, Toast.LENGTH_LONG).show()
+                true
+            }
+        if (tv) options.menu.add(getString(R.string.video_pictures,
+                resources.getStringArray(R.array.video_pictures_short)[SkydiveVideoPictures.choice(this).ordinal]))
+            .setOnMenuItemClickListener {
+                pickVideoPictures()
+                true
+            }
+        if (tv && SkydiveChip.supported) options.menu.add(getString(R.string.capture_chip,
+                getString(if (SkydiveChip.enabled(this)) R.string.fast_search_on else R.string.fast_search_off)))
+            .setOnMenuItemClickListener {
+                switchCaptureChip()
                 true
             }
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {

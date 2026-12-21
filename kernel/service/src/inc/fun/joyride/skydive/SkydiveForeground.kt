@@ -39,6 +39,7 @@ class SkydiveForeground : android.app.Service() {
     private var gesture: SkydiveGesture? = null
     private var peer: SkydivePeer? = null
     private var microphone: SessionMicrophone? = null
+    private var sessionLog: SessionLog? = null
     internal val muted get() = microphone?.muted
     private var target: SkydiveWindows.Target? = null
     // Spotlight arms a quick app launch: typed text within this window names the app.
@@ -83,6 +84,7 @@ class SkydiveForeground : android.app.Service() {
             status = { if (active === this) MainActivity.update(getString(it)) }
         ) else null
         current.value = this
+        if (tv) sessionLog = SessionLog(this)
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
             screen = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
@@ -107,6 +109,10 @@ class SkydiveForeground : android.app.Service() {
         if (voice) microphone?.connect() else MainActivity.update(getString(R.string.working))
         observe()
         Log.i("Joyride", "Connected in ${SystemClock.elapsedRealtime()-start} ms")
+    }
+
+    fun connectionWeak(weak: Boolean) {
+        if (active === this) controls?.announce(getString(if (weak) R.string.connection_weak else R.string.connection_back))
     }
 
     internal fun setMicrophoneMuted(value: Boolean) {
@@ -157,6 +163,8 @@ class SkydiveForeground : android.app.Service() {
         generation = if (target == null) -1L else ++serial
         gesture?.cancel()
         peer?.interrupt()
+        // The AI can only act on a picture taken since the interruption.
+        peer?.refresh()
     }
 
     fun frame(epoch: Long, stamp: Long, width: Int, height: Int): Boolean {
@@ -180,6 +188,9 @@ class SkydiveForeground : android.app.Service() {
 
     fun dispatch(method: String, p: JSONObject, done: (Any?) -> Unit) {
         if (active !== this) return done(false)
+        // Only what the AI does to the screen needs new pictures to follow; bubbles, searches and volume don't.
+        if (if (method == "skydive_tool") p.optString("name") in setOf("tv_open_app", "tv_app_search")
+            else method != "skydive_label" && method != "skydive_ink") peer?.refresh(again = true)
         if (method == "skydive_tool") return tool(p.optString("name"), p.optString("arguments"), done)
         if (method == "drag" && p.optString("phase") == "cancel") {
             gesture?.cancel(p.optLong("gesture_id", -1))
@@ -411,14 +422,24 @@ class SkydiveForeground : android.app.Service() {
                 else if (direction == "up" || direction == "down") "Volume turned $direction by $steps steps."
                 else "Volume ${direction}d."
             }
-            "tv_media" -> args.optString("action").trim().let {
-                if (it.isNotEmpty() && media(it)) "Sent $it."
-                else "Unknown action \"$it\". Use play, pause, next, previous, fast_forward or rewind."
+            "tv_media" -> when (val action = args.optString("action").trim()) {
+                "now_playing" -> SkydiveMedia.nowPlaying(this)
+                "seek_to", "skip" -> SkydiveMedia.seek(this, args.getInt("seconds"), relative = action == "skip")
+                else -> if (action.isNotEmpty() && media(action)) "Sent $action."
+                    else "Unknown action \"$action\". Use play, pause, next, previous, fast_forward, rewind, " +
+                        "now_playing, seek_to or skip."
             }
             "tv_open_app" -> args.optString("name").trim().let {
                 if (launchApp(it, spotlight = false)) "Opened $it." else "No installed app matches \"$it\"."
             }
-            "tv_read_screen" -> readScreen()
+            "tv_read_screen" -> {
+                // Answer once the fresh picture has had time to reach the AI.
+                peer?.refresh(0)
+                val text = readScreen()
+                Log.i("Joyride", "Tool $name -> ${text.length} chars and a fresh picture")
+                main.postDelayed({ done(text) }, 800)
+                return
+            }
             "tv_app_search" -> appSearch(args.optString("app").trim(), args.optString("query").trim())
             "web_search", "live_web_search" -> return webSearch(args.optString("query").trim(), name == "live_web_search", done)
             else -> "Unknown tool $name."
@@ -547,6 +568,8 @@ class SkydiveForeground : android.app.Service() {
         val message = reason ?: "Session ended"
         if (reason != null && !pillShown && !accessDenied) Toast.makeText(this, reason, Toast.LENGTH_SHORT).show()
         Log.i("Joyride", "$message · $count usable frames · peak $peak in one second")
+        // Give it a moment to save the line above.
+        sessionLog?.let { main.postDelayed(it::close, 500) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

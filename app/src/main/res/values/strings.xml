@@ -25,6 +25,29 @@
     <string name="fast_search_off">Off</string>
     <string name="fast_search_enabled">Fast web search on. Searches answer sooner but use up your ChatGPT usage faster.</string>
     <string name="fast_search_disabled">Fast web search off.</string>
+    <string name="video_pictures">Pictures during video: %1$s</string>
+    <string name="video_pictures_title">Pictures during video</string>
+    <!-- Same order as SkydiveVideoPictures.Choice. -->
+    <string-array name="video_pictures_short">
+        <item>Automatic</item>
+        <item>Smooth</item>
+        <item>Live</item>
+    </string-array>
+    <string-array name="video_pictures_choices">
+        <item>Automatic: live if this TV can do it without freezing the video</item>
+        <item>Smooth video: the AI sees a still picture, refreshed when needed</item>
+        <item>Live pictures: the video may stutter on some TVs</item>
+    </string-array>
+    <string name="capture_chip">Capture chip: %1$s</string>
+    <string name="capture_chip_title">Use this TV\'s capture chip?</string>
+    <string name="capture_chip_help">This TV can show the AI live video without stuttering, but only through Android\'s debugging access.\n\n1. Turn on USB debugging in the TV\'s Developer options.\n2. Tap Continue. When the TV asks, tick “Always allow” and choose Allow.\n\nThis lets Joyride run debugging commands on this TV. It uses that to take pictures and to let itself start after a restart. Turning this off deletes Joyride\'s key.</string>
+    <string name="capture_chip_continue">Continue</string>
+    <string name="capture_chip_enabled">Capture chip on.</string>
+    <string name="capture_chip_disabled">Capture chip off. Joyride\'s debugging key is deleted.</string>
+    <string name="capture_chip_no_adb">Couldn\'t reach this TV\'s debugging access. Turn on USB debugging in Developer options, then try again.</string>
+    <string name="capture_chip_not_allowed">The TV didn\'t allow it. Try again and choose Allow.</string>
+    <string name="connection_weak">Weak connection. I might not hear you.</string>
+    <string name="connection_back">Connection\'s back. Please repeat anything I missed.</string>
     <string name="tile_active">Active</string>
     <string name="tile_inactive">Inactive</string>
     <string name="tile_already_added">Joyride is already in Quick Settings.</string>

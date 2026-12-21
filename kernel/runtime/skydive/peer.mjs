@@ -27,6 +27,8 @@ const timers = {setTimeout(ms, _, {signal}) {
 const Buffer = {byteLength: utf8Size};
 const console = {error(...args) { nativeLog(args.map(String).join(' ')); }};
 function finish(error) {
+  // Service errors arrive here already reduced to known categories, so this never logs session content.
+  if (error) nativeLog('Session failed: ' + error.message + (error.field ? ' at ' + error.field : ''));
   endCall(Boolean(error), error?.code === 'SKYDIVE_ACCESS', error?.code === 'SKYDIVE_LIMIT');
 }
 function call(_, {method, params}) {
@@ -55,7 +57,11 @@ const TV_BRIEFING = 'Device note, no reply needed: this screen is an Android TV 
   'spelling on an app\'s letter grid whenever the app supports it. ' +
   'tv_volume changes the volume (you CAN change it; never say you cannot, and never open settings for it). ' +
   'tv_media plays, pauses or skips; each action does only that one thing, so call it once and do not repeat it to check. ' +
-  'tv_read_screen returns the screen\'s text from the app, with the highlighted item marked: use it when the picture is ' +
+  'Its now_playing action says what is playing and where it is, seek_to jumps to a time ("go to 20 minutes" is 1200) and ' +
+  'skip moves by seconds ("skip back 30 seconds" is -30), so use them instead of the arrow keys to scrub. ' +
+  'While a video plays the picture you see may be a still up to half a minute old, to keep the video smooth. So whenever you are ' +
+  'asked about what is on screen, or need to see it, call tv_read_screen first: it sends a fresh picture. ' +
+  'It also returns the screen\'s text from the app, with the highlighted item marked: use it when the picture is ' +
   'unclear or before pressing Return on something you are unsure of. For questions about anything not on screen, ' +
   'search instead of opening a browser: web_search is quick but may be out of date, so use it for facts, people and ' +
   'shows; use live_web_search only for things that change, like today\'s news, scores, weather or schedules. Give the ' +

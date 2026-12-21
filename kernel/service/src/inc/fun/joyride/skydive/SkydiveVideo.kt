@@ -74,6 +74,16 @@ internal class SkydiveVideo(context: EglBase.Context,
             return if (width > height) longEdge to shortEdge else shortEdge to longEdge
         }
 
+        /** Voice keeps its share of a slow connection; pictures give way. */
+        fun prioritize(sender: RtpSender) {
+            val params = sender.parameters
+            params.encodings.forEach {
+                it.bitratePriority = 4.0
+                it.networkPriority = Priority.HIGH
+            }
+            if (!sender.setParameters(params)) android.util.Log.w("Joyride", "Voice has no priority")
+        }
+
         // Desktop commands use picture coordinates. On a slow connection
         // WebRTC should shed frames before changing the screen geometry.
         fun configure(sender: RtpSender, maxBitrate: Int = 1_500_000) {

@@ -33,6 +33,8 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
     }
     // Animate only rotation, around the tip. Gliding and pressing own translation and scale.
     private val idle = CursorIdle()
+    // Redrawing every frame while screenshots are taken doubles the video frames a TV drops, so keep still there.
+    private val rocks = !context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
     private val rocking = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = CursorIdle.PERIOD_MS
         repeatCount = ValueAnimator.INFINITE
@@ -157,7 +159,7 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
         }
         val bubble = greeting ?: return
         if (!isAttachedToWindow) return
-        if (!rocking.isStarted && ValueAnimator.areAnimatorsEnabled()) rocking.start()
+        if (rocks && !rocking.isStarted && ValueAnimator.areAnimatorsEnabled()) rocking.start()
         if (!greetingPending) return
         // onSizeChanged runs after measuring the children. Change the text outside that layout.
         if (isInLayout) {

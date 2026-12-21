@@ -78,8 +78,8 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     }
 
     fun point(x: Float, y: Float, press: Boolean, travelMs: Long = 100) {
+        // Doesn't wake a TV's hidden overlay: clicks are off there, and showing it costs a video frames.
         pointer.point(x, y, press, travelMs)
-        wake()
     }
 
     fun targetChanged(available: Boolean) {

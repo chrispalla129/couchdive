@@ -39,6 +39,8 @@ function serviceError(event, beforeCreation) {
     'command','status','result','results','interrupted','cancelled','failed','code','timestamp','error','value',
   ].filter(name => terms.includes(name));
   const error = Error('Skydive service error' + (categories.length ? ' (' + categories.join(',') + ')' : ''));
+  // The path of the refused field, such as session.tools, never its value.
+  if (/^[a-z0-9_.[\]]{1,80}$/.test(event.error?.param)) error.field = event.error.param;
   // A message can mention an unrelated limit, such as the input size.
   if ([code, type].some(id => id === 'rate_limit_exceeded' || id === 'usage_limit_reached')) {
     error.code = 'SKYDIVE_LIMIT';

@@ -139,13 +139,18 @@ final class SkydiveSignaling implements AutoCloseable {
     }
 
     /** Native TV controls and web search, answered by the app through tool.call. */
+    // The service refused the whole list ("Invalid value for session.tools") when it grew from these 7 tools to 9.
     static JSONArray tvTools() throws Exception {
         return new JSONArray()
             .put(tool("tv_volume", "Change the TV's volume. Works from any screen without changing what is shown.",
                 "direction", "string", "One of: up, down, mute, unmute.",
                 "steps", "integer", "How many steps for up or down: about 2 for a little, 5 for a lot. Use 1 for mute or unmute."))
-            .put(tool("tv_media", "Control what is playing. Each action only does that one thing and never toggles.",
-                "action", "string", "One of: play, pause, next, previous, fast_forward, rewind."))
+            .put(tool("tv_media", "Control what is playing, or ask what it is. Each action only does that one thing and "
+                + "never toggles. now_playing returns the app, title, channel or artist, position and length.",
+                "action", "string", "One of: play, pause, next, previous, fast_forward, rewind, now_playing, "
+                    + "seek_to (jump to a time), skip (move by some seconds).",
+                "seconds", "integer", "For seek_to, the time in seconds from the start. For skip, the seconds to move; "
+                    + "negative goes back. Use 0 for every other action."))
             .put(tool("tv_open_app", "Open an installed app by name, from any screen.",
                 "name", "string", "The app's name, as in the installed apps list."))
             .put(tool("tv_app_search", "Open an app's own search results for a query, without spelling it on the "
@@ -153,8 +158,9 @@ final class SkydiveSignaling implements AutoCloseable {
                 + "To play something, search for it, then press Return on the highlighted first result.",
                 "app", "string", "The app's name, as in the installed apps list.",
                 "query", "string", "What to search for in that app."))
-            .put(tool("tv_read_screen", "Read the text on the TV screen from the app itself: the highlighted item and "
-                + "everything else readable, top to bottom. Use it when text in the picture is small or unclear, or to "
+            .put(tool("tv_read_screen", "Get a fresh picture of the TV, plus the text on screen from the app itself: the "
+                + "highlighted item and everything else readable, top to bottom. While a video plays the picture may "
+                + "otherwise be up to half a minute old, so use this before saying what is on screen. Also use it when text in the picture is small or unclear, or to "
                 + "confirm which item is highlighted."))
             .put(tool("web_search", "Quick web search of a saved copy of the web that may be days or weeks out of date. "
                 + "Returns a short written answer with sources. Use it first for facts, people, shows, movies, history "

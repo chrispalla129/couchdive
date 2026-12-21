@@ -57,7 +57,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     private var audio: AudioSource? = null
     private var mic: AudioTrack? = null
     private var texture: SurfaceTextureHelper? = null
-    private var capture: VideoCapturer? = null
+    @Volatile private var capture: VideoCapturer? = null
     // TVs drop video frames while the screen is mirrored, so they send screenshots instead.
     private val screenshots = owner.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     @Volatile private var channel: DataChannel? = null
@@ -85,6 +85,11 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
 
     fun interrupt() = calls.post("interrupt")
 
+    /** Takes a TV picture soon; few are taken while a video plays. See [SkydiveScreenshots.refresh]. */
+    fun refresh(afterMs: Long = SkydiveScreenshots.SETTLED_MS, again: Boolean = false) {
+        (capture as? SkydiveScreenshots)?.refresh(afterMs, again)
+    }
+
     fun setRecording(enabled: Boolean, applied: () -> Unit) {
         scope.launch {
             if (closed || !voice || (enabled && owner.muted != false)) return@launch
@@ -111,7 +116,27 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
         override fun onMessage(buffer: DataChannel.Buffer) {
             if (buffer.binary || buffer.data.remaining() > 65536) return finish("Invalid message")
             val data = Charsets.UTF_8.decode(buffer.data).toString()
+            logEvent(eventKinds(data))
             calls.post("event", data)
+        }
+    }
+
+    private var lastEvent = ""
+    private var lastEventAt = 0L
+    // Without this a request the AI ignored looks the same as one it never heard. Repeats are streamed updates.
+    private fun logEvent(kinds: String) {
+        if (kinds.startsWith("telemetry.") || kinds.startsWith("input.accepted")) return
+        val now = SystemClock.uptimeMillis()
+        if (kinds != lastEvent || now - lastEventAt > 2_000) Log.i("Joyride", "AI sent $kinds")
+        lastEvent = kinds
+        lastEventAt = now
+    }
+
+    private val link = SkydiveLink({ Log.i("Joyride", it) }) { weak -> main.post { if (!closed) owner.connectionWeak(weak) } }
+    private fun watchConnection() = scope.launch {
+        while (!closed) {
+            pc?.getStats { if (!closed) link.update(it.statsMap.values) }
+            delay(1_000)
         }
     }
 
@@ -133,7 +158,8 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 fps = if (screenshots) 3 else encoder.maxFps
                 val builder = PeerConnectionFactory.builder().setVideoEncoderFactory(encoder)
                     .setVideoDecoderFactory(HardwareVideoDecoderFactory(context))
-                val device = if (voice) JavaAudioDeviceModule.builder(owner.applicationContext).createAudioDeviceModule() else null
+                val device = if (voice) JavaAudioDeviceModule.builder(owner.applicationContext)
+                    .createAudioDeviceModule() else null
                 val f = try {
                     if (device != null) builder.setAudioDeviceModule(device)
                     builder.createPeerConnectionFactory()
@@ -145,6 +171,8 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                     sdpSemantics = SdpSemantics.UNIFIED_PLAN
                     bundlePolicy = BundlePolicy.MAXBUNDLE
                     tcpCandidatePolicy = TcpCandidatePolicy.DISABLED
+                    // Lets Wi-Fi and routers send voice before pictures.
+                    enableDscp = true
                 }, events))
                 pc = peer
                 peer.setAudioPlayout(false)
@@ -156,14 +184,14 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                     }
                     val source = f.createAudioSource(constraints).also { audio = it }
                     mic = f.createAudioTrack("mic", source).apply { check(setEnabled(false)) }
-                    peer.addTransceiver(mic, RtpTransceiver.RtpTransceiverInit(SEND_RECV))
+                    SkydiveVideo.prioritize(peer.addTransceiver(mic, RtpTransceiver.RtpTransceiverInit(SEND_RECV)).sender)
                 } else peer.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,
                     RtpTransceiver.RtpTransceiverInit(SEND_ONLY))
                 val source = f.createVideoSource(true).also { video = it }
                 source.adaptOutputFormat(size.first, size.second, fps)
                 track = f.createVideoTrack("screen", source)
                 val sender = peer.addTransceiver(track, RtpTransceiver.RtpTransceiverInit(SEND_ONLY)).sender
-                SkydiveVideo.configure(sender, if (screenshots) 4_000_000 else 1_500_000)
+                SkydiveVideo.configure(sender, if (screenshots) 2_000_000 else 1_500_000)
                 channel = peer.createDataChannel("", DataChannel.Init().apply { negotiated = true; id = 0 })
                 channel!!.registerObserver(listener)
                 stage = "Offer"
@@ -241,6 +269,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 live = true
                 capturer.startCapture(size.first, size.second, fps)
                 main.post { if (!closed) owner.connected(voice) }
+                if (voice) watchConnection()
             } catch (_: Exception) { finish("Screen capture failed") }
         }
     }
