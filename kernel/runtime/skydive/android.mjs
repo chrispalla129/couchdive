@@ -12,6 +12,9 @@ function point(x, y, frame) {
 
 // DesktopCommandSyntax uses picture pixels. Keep Android-only gesture mapping
 // here so a transport cannot submit arbitrary device calls.
+const TV_SETTLE_MS = 400;
+// Picture stamps count NTP milliseconds, from 1900.
+const NTP_EPOCH_MS = 2_208_988_800_000;
 function action(command, cursor, frame, wheel) {
   if (typeof command !== 'string' || command.length > 8192 || /[\r\n]/.test(command))
     throw new InvalidCommand('Invalid command');
@@ -72,9 +75,12 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
   const rpc = (method, params) => call('cua.call', {method, params:{...params, app}}, sessionId, threadId);
   let stopped, reading = false, acting = false, cursor, frame, stream_id, showCursor, foreground, wheel;
   let drag, edit, sleeping, modifierTimer, modifiers = [];
-  let liveVoice = false, ink = false;
-  let sequence = -1, refresh, inputEpoch = 0, lastStamp = -1, resample = false;
+  let liveVoice = false, ink = false, tv = false;
+  let sequence = -1, refresh, inputEpoch = 0, lastStamp = -1, resample = false, actedAt = 0;
   const pictures = new Map();
+  // A TV pictures only about 3 times a second, so a quick follow-up command usually names the
+  // picture from before the last action. A phone's 30 fps hides the same gap, so use the latest one.
+  const seen = stamp => pictures.get(stamp) ?? (tv && edit?.stamp !== stamp ? frame : undefined);
   function endDrag() {
     if (!drag) return;
     clearTimeout(drag.timer);
@@ -109,7 +115,9 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     foreground = state.foreground === true;
     liveVoice = foreground && state.live_voice === true;
     ink = foreground && state.ink === true;
-    wheel = !foreground && state.wheel === true;
+    // TVs ignore touch swipes; Android scrolls the list under the pointer instead.
+    tv = foreground && state.tv === true;
+    wheel = (!foreground && state.wheel === true) || tv;
     signal?.throwIfAborted();
   } catch (error) { await stop(); throw error; }
   // Coalesce concurrent decoder feedback. This request only wakes the
@@ -182,7 +190,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
   async function execute({command_id, frame_id, command, x, y, input_video_capture_ntp_ms: capture}, typedText, phase, tapPicture) {
     active();
     if (acting) throw Error('A command is already pending');
-    const picture = capture === undefined ? frame : tapPicture ?? pictures.get(capture) ??
+    const picture = capture === undefined ? frame : tapPicture ?? seen(capture) ??
       (edit?.stamp === capture ? edit.picture : undefined);
     if (!picture || (capture === undefined && picture.frame_id !== frame_id)) throw Error('Stale picture');
     frame_id = picture.frame_id;
@@ -224,6 +232,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
       if (op.method && (!phase || phase === 'up')) {
         inputEpoch++;
         pictures.clear();
+        if (tv) actedAt = Date.now();
       }
       active();
       // UP itself can open a different window before its receipt arrives.
@@ -280,7 +289,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     const key = keyboard?.key;
     if (!keyboard && body.type !== 'computer.text') edit = undefined;
     if (edit?.finished && body.type !== 'computer.release') edit = undefined;
-    if (!pictures.has(input_video_capture_ntp_ms) && edit?.stamp !== input_video_capture_ntp_ms) {
+    if (!seen(input_video_capture_ntp_ms) && edit?.stamp !== input_video_capture_ntp_ms) {
       events.interrupt();
       return {interrupted:true};
     }
@@ -299,7 +308,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
       // another destructive key to a field that may no longer expose text.
       if (edit?.replacement === 'deleted' && (key === 'BackSpace' || key === 'Delete'))
         return {noop:true};
-      const picture = pictures.get(input_video_capture_ntp_ms) ?? edit.picture;
+      const picture = seen(input_video_capture_ntp_ms) ?? edit.picture;
       const started = events.revision;
       const result = await execute({...source, command:'key ' + key});
       if (started === events.revision && !result.interrupted) {
@@ -339,20 +348,26 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     if (drag && body.type !== 'computer.move') throw new InvalidCommand('Expected drag motion or release');
     if (foreground && body.type === 'computer.hotkey' && body.name === 'spotlight') {
       // The app name typed next may share this picture, like any keyboard editing step.
-      const picture = pictures.get(input_video_capture_ntp_ms);
+      const picture = seen(input_video_capture_ntp_ms);
       const result = await execute({...source, command:'key spotlight'});
       if (!result.interrupted) edit = {stamp:input_video_capture_ntp_ms, picture};
       return result;
     }
     // TV remote buttons the model may name as shortcuts.
-    if (foreground && body.type === 'computer.hotkey' && ['home','back'].includes(body.name))
+    if (foreground && body.type === 'computer.hotkey' && typeof body.name === 'string' &&
+        /^(home|back|play_?pause|play|pause|mute|volume_?(up|down|mute)|fast_?forward|rewind|(next|previous)_?track)$/i.test(body.name))
       return execute({...source, command:'key ' + body.name});
     // The desktop's background dimming toggle (tool "bg", gesture on/off) has nothing to draw here.
     if (body.type === 'computer.ink' && body.tool === 'bg' && ['on','off'].includes(body.gesture))
       return {interrupted:false};
+    // TV apps report unreliable item positions, so a click can select the wrong item. Use the remote's keys.
+    if (tv && body.type === 'computer.click')
+      throw new InvalidCommand('Clicking is off on this TV: move the highlight with the arrow keys and press Return');
+    // The desktop eraser has no strokes to pick out here; clear the drawings instead.
+    if (body.type === 'computer.ink' && body.tool === 'eraser') body = {type:'computer.annotations.clear'};
     if (body.type === 'computer.ink' || body.type === 'computer.annotations.clear') {
       if (!ink) throw new InvalidCommand('No ink surface');
-      const picture = pictures.get(input_video_capture_ntp_ms);
+      const picture = seen(input_video_capture_ntp_ms);
       const shown = await rpc('skydive_ink', {stream_id, input_window:picture.input_window,
         ...desktopInk(body, picture)});
       return {interrupted:shown !== true};
@@ -362,7 +377,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
       if (typeof body.text !== 'string' || !body.text.trim() || body.text.length > 8192)
         return {invalid:true};
       if (foreground) {
-        const picture = pictures.get(input_video_capture_ntp_ms);
+        const picture = seen(input_video_capture_ntp_ms);
         const shown = await rpc('skydive_label', {stream_id, input_window:picture.input_window, text:body.text});
         return {interrupted:shown !== true};
       }
@@ -379,7 +394,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     const decoded = desktopCommand(body, cursor, frame);
     if (decoded.noop) return decoded;
     if (left) {
-      const picture = pictures.get(input_video_capture_ntp_ms);
+      const picture = seen(input_video_capture_ntp_ms);
       const revision = events.revision;
       const result = await execute({...decoded, ...source});
       if (!result.interrupted && revision === events.revision && Number.isSafeInteger(picture.input_window))
@@ -419,7 +434,8 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     edit = undefined;
     // Home keeps the pointer visible between voice turns. Retain only its
     // settled position. A new input window still resets it before use.
-    if (!cleanVoiceStop || !showCursor || acting || drag || !Number.isSafeInteger(frame?.input_window))
+    // A TV screen never rotates or resizes, and its pointer stays drawn, so keep its position.
+    if (!tv && (!cleanVoiceStop || !showCursor || acting || drag || !Number.isSafeInteger(frame?.input_window)))
       cursor = undefined;
     if (drag) {
       const {gesture_id, input_window} = drag;
@@ -436,7 +452,14 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     pictures.clear();
     inputEpoch++;
     resample = true;
-  } : undefined, () => drag ? 'held' : modifiers.length ? 'editing' : undefined);
+  } : undefined, () => drag ? 'held' : modifiers.length ? 'editing' : undefined, async () => {
+    // A TV pictures about 3 times a second and its apps animate focus and page changes. Wait for a
+    // picture taken TV_SETTLE_MS after the last action, so the AI never decides from the screen before it.
+    if (!actedAt) return;
+    const target = actedAt + TV_SETTLE_MS + NTP_EPOCH_MS, deadline = Date.now() + 1500;
+    actedAt = 0;
+    while (!stopped && lastStamp < target && Date.now() < deadline) if (!await pause(50)) break;
+  });
   async function receive(event, report, skip = false) {
     active();
     try { return await events.receive(event, report, skip); }

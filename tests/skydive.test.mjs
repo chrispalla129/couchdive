@@ -520,6 +520,85 @@ test('offscreen scroll sends both axes once at the pointer when Android advertis
   await stream.stop();
 });
 
+test('a foreground TV scrolls the list under the pointer instead of swiping', async () => {
+  let n = 0;
+  const {stream,calls} = await setup({
+    skydive_open:() => ({app:'phone',stream_id:'a',foreground:true,cursor:true,tv:true}),
+    skydive_frame:() => video(++n),
+  });
+  await stream.next({video:true});
+  await stream.receive(commands(0, ready('anchor',move(8,13)),
+    ready('wheel',{type:'computer.scroll',dy:-120,dx:0})));
+  const scroll = calls.find(call => call.op === 'skydive_scroll');
+  assert.ok(scroll);
+  assert.equal(scroll.params.dy,-120);
+  assert.ok(!calls.some(call => call.op === 'drag'));
+  await stream.stop();
+});
+
+test('a TV refuses clicks so the AI uses the remote keys', async () => {
+  let n = 0;
+  const {stream,calls} = await setup({
+    skydive_open:() => ({app:'phone',stream_id:'a',foreground:true,cursor:true,tv:true}),
+    skydive_frame:() => video(++n),
+  });
+  await stream.next({video:true});
+  const result = await stream.receive(commands(0, ready('pick',move(41,52)), ready('tap',click)));
+  assert.ok(!calls.some(call => call.op === 'click'));
+  if (result) assert.equal(result.results.at(-1).code,'invalid_command');
+  await stream.stop();
+});
+
+test('a TV follow-up naming the picture from before the last action still runs', async () => {
+  let n = 0;
+  const {stream,calls} = await setup({
+    skydive_open:() => ({app:'phone',stream_id:'a',foreground:true,cursor:true,tv:true}),
+    skydive_frame:() => video(++n),
+  });
+  await stream.next({video:true});
+  await stream.receive(commands(0, ready('step',{type:'computer.press',key:'Right'})));
+  const result = await stream.receive(commands(1, ready('next',{type:'computer.press',key:'Down'})));
+  assert.ok(!result || !result.results?.some(r => r.status === 'skipped'));
+  assert.equal(calls.filter(call => call.op === 'press_key').length, 2);
+  await stream.stop();
+});
+
+test('a TV reports a batch only once a picture taken after the screen settled is in', async () => {
+  const now = () => Date.now() + 2_208_988_800_000;
+  let n = 0, stamp = now() - 5000;
+  const {stream} = await setup({
+    skydive_open:() => ({app:'phone',stream_id:'a',foreground:true,cursor:true,tv:true}),
+    skydive_frame:() => ({...video(++n), input_video_capture_ntp_ms:stamp + n}),
+  });
+  await stream.next({video:true});
+  const started = Date.now();
+  let done;
+  const result = stream.receive(commands(0, ready('step',{type:'computer.press',key:'Down'}))).then(r => done = r);
+  await new Promise(resolve => setTimeout(resolve, 200));
+  await stream.next({video:true});
+  assert.equal(done, undefined);
+  stamp = now() + 1000;
+  await stream.next({video:true});
+  await result;
+  const waited = Date.now() - started;
+  assert.ok(waited >= 200 && waited < 1000, `waited ${waited} ms`);
+  await stream.stop();
+});
+
+test('a TV opens an app with Spotlight and stays connected', async () => {
+  let n = 0;
+  const {stream,calls} = await setup({
+    skydive_open:() => ({app:'phone',stream_id:'a',foreground:true,cursor:true,tv:true}),
+    skydive_frame:() => video(++n),
+  });
+  await stream.next({video:true});
+  const result = await stream.receive(commands(0, ready('find',{type:'computer.hotkey',name:'spotlight'}),
+    ready('name',{type:'computer.text',text:'Dropout'}), ready('go',{type:'computer.press',key:'Return'})));
+  assert.deepEqual(result.results.map(r => r.status), ['succeeded','succeeded','succeeded']);
+  assert.ok(!calls.some(call => call.op === 'skydive_stop'));
+  await stream.stop();
+});
+
 test('desktop scroll uses the pointer, ignores zero motion and fits large deltas to a single wheel event', async () => {
   const {stream,calls} = await setup({
     skydive_open:() => ({app:'org.example',stream_id:'a',wheel:true}),

@@ -141,7 +141,7 @@ export function desktopCommand(command, cursor, frame) {
   throw new InvalidCommand('Unsupported or invalid desktop command');
 }
 
-export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding) {
+export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding, settle) {
   let lastBatch, serial = 0, busy = false, check, revision = 0;
   let tail, waiting = 0;
   const deferredReports = [];
@@ -340,7 +340,7 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding)
       finally { await released; }
     }
     try {
-      for (const {id, command, stamp, terminal} of ready) {
+      for (const [index, {id, command, stamp, terminal}] of ready.entries()) {
         if (command?.type === 'computer.hold') queuedHolds.delete(id);
         const previousTap = tap;
         tap = undefined;
@@ -370,6 +370,8 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding)
         tap = result.tap;
         if (result.yielded) { await finish(id); break; }
         if (command.type === 'computer.scroll' && !result.noop) wheel.add(stamp);
+        // Report the end of a batch once the screen can show its outcome, so the next decision sees it.
+        if (settle && index === ready.length - 1 && !result.invalid && !result.interrupted) await settle();
         // Commit a result before attempting the next update. A later
         // unsupported command must not erase an already executed action.
         acknowledge(id, result.invalid ? 'failed' : result.interrupted ? 'skipped' : 'succeeded');

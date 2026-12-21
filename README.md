@@ -1,6 +1,6 @@
 # <img src="docs/icon.svg" width="40" height="40" align="absmiddle" alt=""> Joywatch
 
-Joywatch is a fork of [Joyride](https://github.com/fundotinc/joyride), fun.inc's experimental Android port of OpenAI's Skydive, adapted for **Android TV and Google TV**. You talk to it, and it drives your TV with the same controls as the remote: it opens apps, searches and clicks through menus.
+Joywatch is a fork of [Joyride](https://github.com/fundotinc/joyride), fun.inc's experimental Android port of OpenAI's Skydive, adapted for **Android TV and Google TV**. You talk to it, and it drives your TV with the same controls as the remote: it opens apps, searches, moves through menus, plays and pauses, and changes the volume.
 
 It was built and tested on a TCL QM851G (Google TV, Android 14, 32-bit ARM). Joywatch still works on phones; the TV changes only switch on when Android reports a TV (the `leanback` feature).
 
@@ -21,10 +21,12 @@ Like Joyride, Joywatch needs access to OpenAI's Skydive, which is currently avai
 - The remote's mic button can't be used: the TV sends it straight to Google's assistant, and only a full voice assistant app can replace that.
 
 ### How the AI controls the TV
-- **Clicks work like the remote's Select.** TV apps ignore touch input, so a click selects the item under the pointer through accessibility (focus, then click), with a touch fallback.
-- **Remote keys.** Arrow keys move the remote's focus, Return presses Select, Escape is Back and the Home key goes to the TV home screen.
+- **Keys only, no clicks.** TV apps report unreliable item positions, so a click could select the wrong tile. Clicks are refused and the AI is told to use the remote keys: arrow keys move the remote's focus, Return presses Select, Escape is Back and the Home key goes to the TV home screen. It's told to send counted arrow presses together, and to spell on an app's own letter grid when there's no real text field.
+- **Scrolling uses the list, not swipes.** TVs ignore touch swipes, so a scroll scrolls the list under the pointer through accessibility, or moves one step with the arrow keys.
+- **Waits for the screen to settle.** After each batch of actions, Joywatch reports back only once a picture taken at least 0.4 s after the last action has arrived (up to 1.5 s), so the AI doesn't act on a screen that hasn't caught up.
 - **The AI is told it's on a TV.** OpenAI's service only offers a macOS profile, so at the start of each session Joywatch sends a short note explaining the remote controls and listing your installed apps.
-- **Quick app launch.** Cmd+Space (Spotlight), then an app's name, opens that app directly, like the remote's streaming buttons. Names are matched against installed apps, TV apps first.
+- **Quick app launch.** Cmd+Space (Spotlight), then an app's name, opens that app directly, like the remote's streaming buttons. Names are matched against installed apps, TV apps first. Nothing appears on screen; the AI is told Spotlight is invisible.
+- **Volume and playback through Spotlight.** The AI won't press media keys, which it can't send on a Mac, so Spotlight also takes `volume up 3`, `volume down 2`, `mute`, `unmute`, `play` and `pause`. Volume goes through Android, which forwards it to an HDMI soundbar. Play and pause each do only one thing, so the AI can't fight a pause you made with the remote, and it's told to leave alone anything it didn't do. F10–F12 and the media key names also work if the AI does press them.
 
 ### Keeping video smooth
 Screen sharing made video stutter badly on the test TV: the GPU had to draw a second copy of the screen 60 times a second, and the TV dropped around 20 frames a second during playback. On TVs, Joywatch now:
