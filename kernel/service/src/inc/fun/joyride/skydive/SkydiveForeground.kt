@@ -165,8 +165,9 @@ class SkydiveForeground : android.app.Service() {
         return true
     }
 
-    fun dispatch(method: String, p: JSONObject, done: (Boolean) -> Unit) {
+    fun dispatch(method: String, p: JSONObject, done: (Any?) -> Unit) {
         if (active !== this) return done(false)
+        if (method == "skydive_tool") return tool(p.optString("name"), p.optString("arguments"), done)
         if (method == "drag" && p.optString("phase") == "cancel") {
             gesture?.cancel(p.optLong("gesture_id", -1))
             return done(true)
@@ -226,30 +227,19 @@ class SkydiveForeground : android.app.Service() {
     fun appNames() = launchable().map { it.loadLabel(packageManager).toString().trim() }.filter { it.isNotEmpty() }.distinct()
 
     /** Opens the installed app whose name best matches [query]; TV launcher entries first. */
-    private fun launchApp(query: String): Boolean {
+    private fun launchApp(query: String, spotlight: Boolean = true): Boolean {
         launcherArmed = 0
         fun norm(s: CharSequence) = s.toString().lowercase().filter { it.isLetterOrDigit() }
-        // The model won't press media keys it can't send on a Mac, but it trusts Spotlight: "volume up 3", "mute".
-        Regex("""^\s*(?:volume|sound)?\s*(up|down|louder|quieter|mute|unmute)\s*(\d*)\s*$""", RegexOption.IGNORE_CASE)
-            .find(query)?.let { m ->
-                val audio = getSystemService(android.media.AudioManager::class.java)!!
-                val (dir, steps) = when (m.groupValues[1].lowercase()) {
-                    "up", "louder" -> android.media.AudioManager.ADJUST_RAISE to (m.groupValues[2].toIntOrNull() ?: 1)
-                    "down", "quieter" -> android.media.AudioManager.ADJUST_LOWER to (m.groupValues[2].toIntOrNull() ?: 1)
-                    "mute" -> android.media.AudioManager.ADJUST_MUTE to 1
-                    else -> android.media.AudioManager.ADJUST_UNMUTE to 1
-                }
-                repeat(steps.coerceIn(1, 20)) {
-                    audio.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, dir, android.media.AudioManager.FLAG_SHOW_UI)
-                }
+        val want = norm(query)
+        if (spotlight) {
+            // Spotlight also takes "volume up 3", "mute", "play" and "pause", in case the model skips the tools.
+            val m = Regex("""^\s*(?:volume|sound)?\s*(up|down|louder|quieter|mute|unmute)\s*(\d*)\s*$""",
+                RegexOption.IGNORE_CASE).find(query)
+            if ((m != null && volume(m.groupValues[1].lowercase(), m.groupValues[2].toIntOrNull() ?: 1)) ||
+                (want in setOf("play", "resume", "pause") && media(want))) {
                 launchedUntil = SystemClock.uptimeMillis() + 3_000
-                Log.i("Joyride", "Volume: \"$query\"")
                 return true
             }
-        val want = norm(query)
-        if (want in setOf("play", "resume", "pause") && media(want)) {
-            launchedUntil = SystemClock.uptimeMillis() + 3_000
-            return true
         }
         if (want.isEmpty()) return false
         val apps = launchable().map { it to norm(it.loadLabel(packageManager)) }
@@ -263,7 +253,8 @@ class SkydiveForeground : android.app.Service() {
         val info = match.first.activityInfo
         ax.startActivity(Intent(Intent.ACTION_MAIN).setClassName(info.packageName, info.name)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
-        launchedUntil = SystemClock.uptimeMillis() + 3_000
+        // Only Spotlight is followed by a Return that would press Select in the app.
+        if (spotlight) launchedUntil = SystemClock.uptimeMillis() + 3_000
         Log.i("Joyride", "Launch: \"$query\" -> ${info.packageName}")
         return true
     }
@@ -337,6 +328,92 @@ class SkydiveForeground : android.app.Service() {
     }
 
     // Play/pause, seeking and volume go to whatever is playing, like a remote's media buttons.
+    private fun volume(direction: String, steps: Int): Boolean {
+        val adjust = when (direction) {
+            "up", "louder" -> android.media.AudioManager.ADJUST_RAISE
+            "down", "quieter" -> android.media.AudioManager.ADJUST_LOWER
+            "mute" -> android.media.AudioManager.ADJUST_MUTE
+            "unmute" -> android.media.AudioManager.ADJUST_UNMUTE
+            else -> return false
+        }
+        val audio = getSystemService(android.media.AudioManager::class.java)!!
+        val count = if (adjust == android.media.AudioManager.ADJUST_RAISE || adjust == android.media.AudioManager.ADJUST_LOWER)
+            steps.coerceIn(1, 20) else 1
+        repeat(count) {
+            audio.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, adjust, android.media.AudioManager.FLAG_SHOW_UI)
+        }
+        Log.i("Joyride", "Volume $direction x$count")
+        return true
+    }
+
+    /** Answers the TV session's tools (declared in [SkydiveSignaling.tvTools]) with text for the model. */
+    private fun tool(name: String, arguments: String, done: (Any?) -> Unit) {
+        val args = runCatching { JSONObject(arguments) }.getOrElse { JSONObject() }
+        Log.i("Joyride", "Tool $name ${args.keys().asSequence().toList()}")
+        done(when (name) {
+            "tv_volume" -> {
+                val direction = args.optString("direction").trim().lowercase()
+                val steps = args.optInt("steps", 1).coerceIn(1, 20)
+                if (!volume(direction, steps)) "Unknown direction \"$direction\". Use up, down, mute or unmute."
+                else if (direction == "up" || direction == "down") "Volume turned $direction by $steps steps."
+                else "Volume ${direction}d."
+            }
+            "tv_media" -> args.optString("action").trim().let {
+                if (it.isNotEmpty() && media(it)) "Sent $it."
+                else "Unknown action \"$it\". Use play, pause, next, previous, fast_forward or rewind."
+            }
+            "tv_open_app" -> args.optString("name").trim().let {
+                if (launchApp(it, spotlight = false)) "Opened $it." else "No installed app matches \"$it\"."
+            }
+            "tv_read_screen" -> readScreen()
+            "web_search", "live_web_search" -> return webSearch(args.optString("query").trim(), name == "live_web_search", done)
+            else -> "Unknown tool $name."
+        }.also { Log.i("Joyride", "Tool $name -> ${it.lineSequence().first().take(80)}") })
+    }
+
+    private fun webSearch(query: String, live: Boolean, done: (Any?) -> Unit) {
+        if (query.isEmpty()) return done("Give a query to search for.")
+        val main = Handler(Looper.getMainLooper())
+        Log.i("Joyride", "Search \"${query.take(120)}\"" + if (SkydiveSearch.fast(this)) " fast" else "")
+        val status = "Searching the web..."
+        controls?.working(status)
+        Thread {
+            val answer = try {
+                SkydiveSearch.run(inc.`fun`.joyride.ChatLogin(this), query, SkydiveSearch.fast(this), live).also { Log.i("Joyride", "Search answered ${it.length} chars" + if (live) " (live)" else " (cached)") }
+            } catch (e: Exception) {
+                Log.w("Joyride", "Search failed: ${e.javaClass.simpleName} ${e.message.orEmpty().take(400)}")
+                "The web search failed."
+            }
+            main.post { controls?.workDone(status); done(answer) }
+        }.start()
+    }
+
+    /** The app's readable text, top to bottom, with the remote's highlight marked. Password fields are left out. */
+    private fun readScreen(): String {
+        val root = ax.rootInActiveWindow ?: return "Nothing on screen can be read."
+        val focus = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?: root.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
+        val lines = ArrayList<String>()
+        var size = 0
+        fun walk(node: AccessibilityNodeInfo, highlighted: Boolean, depth: Int) {
+            if (size > 3000 || depth > 40 || !node.isVisibleToUser) return
+            val mark = highlighted || node == focus
+            if (!node.isPassword) {
+                val text = listOfNotNull(node.text, node.contentDescription).map { it.toString().trim() }
+                    .filter { it.isNotEmpty() }.distinct().joinToString(" · ").take(120)
+                if (text.isNotEmpty()) {
+                    val line = (if (mark) "> " else "") + text
+                    if (lines.lastOrNull() != line) { lines += line; size += line.length }
+                }
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { walk(it, mark, depth + 1) }
+        }
+        walk(root, false, 0)
+        val highlighted = lines.filter { it.startsWith("> ") }.joinToString(" · ") { it.removePrefix("> ") }
+        return "App: ${root.packageName}\nHighlighted: ${highlighted.ifEmpty { "nothing readable" }}\n" +
+            "Readable text in the app's order (> marks the highlighted item):\n" + lines.joinToString("\n")
+    }
+
     private fun media(key: String): Boolean {
         val audio = getSystemService(android.media.AudioManager::class.java)!!
         val name = key.lowercase().replace("_", "")
@@ -358,8 +435,8 @@ class SkydiveForeground : android.app.Service() {
             "pause", "mediapause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
             "fastforward", "mediafastforward" -> KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
             "rewind", "mediarewind" -> KeyEvent.KEYCODE_MEDIA_REWIND
-            "nexttrack", "medianexttrack", "medianext", "f9" -> KeyEvent.KEYCODE_MEDIA_NEXT
-            "previoustrack", "mediaprevioustrack", "mediaprevious", "f7" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "next", "nexttrack", "medianexttrack", "medianext", "f9" -> KeyEvent.KEYCODE_MEDIA_NEXT
+            "previous", "previoustrack", "mediaprevioustrack", "mediaprevious", "f7" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
             else -> return false
         }
         val now = SystemClock.uptimeMillis()

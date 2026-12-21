@@ -27,6 +27,7 @@ import android.window.OnBackInvokedDispatcher
 import androidx.activity.ComponentActivity
 import inc.`fun`.joyride.art.*
 import inc.`fun`.joyride.skydive.SkydiveForeground
+import inc.`fun`.joyride.skydive.SkydiveSearch
 import inc.`fun`.joyride.skydive.SkydiveWindows
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -399,6 +400,14 @@ class MainActivity : ComponentActivity() {
         if (tv) options.menu.add(getString(R.string.remote_button, SkydiveWindows.remoteKeyName(this)))
             .setOnMenuItemClickListener {
                 pickRemoteButton()
+                true
+            }
+        if (tv) options.menu.add(getString(R.string.fast_search,
+                getString(if (SkydiveSearch.fast(this)) R.string.fast_search_on else R.string.fast_search_off)))
+            .setOnMenuItemClickListener {
+                val on = !SkydiveSearch.fast(this)
+                SkydiveSearch.setFast(this, on)
+                Toast.makeText(this, if (on) R.string.fast_search_enabled else R.string.fast_search_disabled, Toast.LENGTH_LONG).show()
                 true
             }
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {

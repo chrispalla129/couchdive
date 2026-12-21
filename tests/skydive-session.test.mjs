@@ -169,6 +169,26 @@ test('undeclared calls get a fixed failure without dispatching or interrupting t
   client.stop();
 });
 
+test('declared tools are answered by the app with its text', async () => {
+  const sent = [], asked = [];
+  const client = typedSession({instruction, send:event => sent.push(event), redirect() {}, ready() {}, close() {},
+    commands() {}, onTool:async (name, args) => { asked.push([name, args]); return name === 'web_search' ? 'Sunny, 20 C' : ''; }});
+  const receive = event => client.receive(JSON.stringify(event));
+  client.answer({session,transport});
+  await receive(created);
+  await receive({type:'input.accepted', delivery:'inference_transport', client_event_id:sent[0].event_id,
+    submission_id:sent[0].submission_id});
+  await receive({type:'tool.call', call_id:'w', name:'web_search', arguments:'{"query":"weather"}'});
+  assert.deepEqual(asked, [['web_search', '{"query":"weather"}']]);
+  assert.equal(sent[1].status, 'succeeded');
+  assert.equal(sent[1].output, 'Sunny, 20 C');
+  await receive({type:'tool.call', call_id:'o', name:'tv_open_app', arguments:{name:'SmartTube'}});
+  assert.deepEqual(asked[1], ['tv_open_app', '{"name":"SmartTube"}']);
+  await receive({type:'tool.call', call_id:'x', name:'tv_media', arguments:'{}'});
+  assert.equal(sent[3].status, 'failed');
+  client.stop();
+});
+
 test('malformed tool calls cannot dispatch or cause a reply', async () => {
   for (const call_id of [undefined, 3, ' ', 'x'.repeat(257)]) {
     const {client, receive, accept, sent, calls} = setup();

@@ -52,7 +52,7 @@ function serviceError(event, beforeCreation) {
   return error;
 }
 
-export function typedSession({instruction, voice = false, send, ready, close, commands, redirect, linkChanged, onStage, onLabel}) {
+export function typedSession({instruction, voice = false, send, ready, close, commands, redirect, linkChanged, onStage, onLabel, onTool}) {
   if (!voice) validate(instruction);
   else if (instruction !== undefined) throw Error('Voice requires an empty initial instruction');
   let id, receipt, active = false, ended = false, disconnected = false;
@@ -206,9 +206,19 @@ export function typedSession({instruction, voice = false, send, ready, close, co
         return;
       }
       if (event?.type === 'tool.call') {
-        // Like the Mac client, declare no local tools. Only the parent Codex turn owns MCP.
-        sendResult({type:'tool.result.submit', call_id:identifier(event.call_id, 'call'),
-          status:'failed', output:'Tool not declared by Skydive.'});
+        const call_id = identifier(event.call_id, 'call');
+        // Only TV sessions declare tools; the app answers them. Others fail like the Mac client's.
+        let output, status = 'failed';
+        if (onTool && typeof event.name === 'string') {
+          try {
+            // The service sends arguments as an object; the Responses API's form is a JSON string.
+            const args = typeof event.arguments === 'string' ? event.arguments : JSON.stringify(event.arguments ?? {});
+            output = await onTool(event.name, args);
+            if (typeof output === 'string' && output) status = 'succeeded';
+            else output = 'The tool did not answer.';
+          } catch { output = 'The tool failed.'; }
+        }
+        if (!ended) sendResult({type:'tool.result.submit', call_id, status, output:output ?? 'Tool not declared by Skydive.'});
         return;
       }
       if (!['computer.commands','computer.safety.started','computer.safety.finished'].includes(event?.type))

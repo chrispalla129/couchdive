@@ -20,6 +20,11 @@
     <string name="remote_button_help">Press the button on your remote that should start and stop Joyride. Its usual action won\'t work while Joyride Controls is on.\n\nIf nothing happens, your TV keeps that button for itself, so try another.</string>
     <string name="remote_button_off">Turn off</string>
     <string name="remote_button_set">Remote button: %1$s</string>
+    <string name="fast_search">Fast web search: %1$s</string>
+    <string name="fast_search_on">On</string>
+    <string name="fast_search_off">Off</string>
+    <string name="fast_search_enabled">Fast web search on. Searches answer sooner but use up your ChatGPT usage faster.</string>
+    <string name="fast_search_disabled">Fast web search off.</string>
     <string name="tile_active">Active</string>
     <string name="tile_inactive">Inactive</string>
     <string name="tile_already_added">Joyride is already in Quick Settings.</string>

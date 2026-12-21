@@ -123,6 +123,44 @@ final class SkydiveSignaling implements AutoCloseable {
     }
 
     static JSONObject offer(String sdp, Platform platform, boolean ink) throws Exception {
+        return offer(sdp, platform, ink, false);
+    }
+
+    private static JSONObject tool(String name, String description, String... params) throws Exception {
+        // Triples of name, JSON type and description; every parameter is required. The service rejects "enum".
+        JSONObject properties = new JSONObject();
+        JSONArray required = new JSONArray();
+        for (int i = 0; i < params.length; i += 3) {
+            properties.put(params[i], new JSONObject().put("type", params[i + 1]).put("description", params[i + 2]));
+            required.put(params[i]);
+        }
+        return new JSONObject().put("type", "function").put("name", name).put("description", description)
+            .put("parameters", new JSONObject().put("type", "object").put("properties", properties).put("required", required));
+    }
+
+    /** Native TV controls and web search, answered by the app through tool.call. */
+    static JSONArray tvTools() throws Exception {
+        return new JSONArray()
+            .put(tool("tv_volume", "Change the TV's volume. Works from any screen without changing what is shown.",
+                "direction", "string", "One of: up, down, mute, unmute.",
+                "steps", "integer", "How many steps for up or down: about 2 for a little, 5 for a lot. Use 1 for mute or unmute."))
+            .put(tool("tv_media", "Control what is playing. Each action only does that one thing and never toggles.",
+                "action", "string", "One of: play, pause, next, previous, fast_forward, rewind."))
+            .put(tool("tv_open_app", "Open an installed app by name, from any screen.",
+                "name", "string", "The app's name, as in the installed apps list."))
+            .put(tool("tv_read_screen", "Read the text on the TV screen from the app itself: the highlighted item and "
+                + "everything else readable, top to bottom. Use it when text in the picture is small or unclear, or to "
+                + "confirm which item is highlighted."))
+            .put(tool("web_search", "Quick web search of a saved copy of the web that may be days or weeks out of date. "
+                + "Returns a short written answer with sources. Use it first for facts, people, shows, movies, history "
+                + "and anything else that does not change from day to day.",
+                "query", "string", "What to search for, in plain words."))
+            .put(tool("live_web_search", "Slower web search that reads pages live, for things that change: today's "
+                + "news, scores, weather, prices, schedules and what is on now. Returns a short written answer with sources.",
+                "query", "string", "What to search for, in plain words."));
+    }
+
+    static JSONObject offer(String sdp, Platform platform, boolean ink, boolean tv) throws Exception {
         // The foreground overlay renders annotations in both input modes.
         var drawing = new JSONArray();
         if (ink) {
@@ -138,7 +176,8 @@ final class SkydiveSignaling implements AutoCloseable {
             .put("drawing", new JSONObject().put("supported", drawing))
             .put("previews", new JSONArray());
         return new JSONObject()
-            .put("session", new JSONObject().put("type", "skydive").put("computer", computer).put("input", new JSONArray()))
+            .put("session", new JSONObject().put("type", "skydive").put("computer", computer).put("input", new JSONArray())
+                .put("tools", tv ? tvTools() : new JSONArray()))
             .put("transport", new JSONObject().put("type", "webrtc").put("dcid", 0).put("sdp", sdp));
     }
 
@@ -158,9 +197,9 @@ final class SkydiveSignaling implements AutoCloseable {
         return (int) ms;
     }
 
-    public Answer answer(String sdp, boolean ink) throws Exception {
+    public Answer answer(String sdp, boolean ink, boolean tv) throws Exception {
         long deadline = clock.getAsLong() + budget;
-        byte[] body = offer(sdp, PROTOTYPE_PLATFORM, ink).toString().getBytes(StandardCharsets.UTF_8);
+        byte[] body = offer(sdp, PROTOTYPE_PLATFORM, ink, tv).toString().getBytes(StandardCharsets.UTF_8);
         ChatCredentials credential = login.current(remaining(deadline));
         HttpsURLConnection request = (HttpsURLConnection) new URL("https://chatgpt.com/realtime/sd").openConnection();
         pending = request;

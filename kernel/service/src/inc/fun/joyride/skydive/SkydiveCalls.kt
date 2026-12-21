@@ -14,7 +14,7 @@ import java.util.concurrent.Executors
 internal class SkydiveCalls(
     context: Context, private val send: (String) -> Unit,
     private val activate: () -> Unit, private val end: (Outcome) -> Unit,
-    private val dispatch: (String, JSONObject, (Boolean) -> Unit) -> Unit,
+    private val dispatch: (String, JSONObject, (Any?) -> Unit) -> Unit,
 ) : AutoCloseable {
     enum class Outcome { FINISHED, FAILED, ACCESS_DENIED, LIMITED }
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Skydive-protocol") }.asCoroutineDispatcher()

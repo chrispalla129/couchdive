@@ -92,6 +92,24 @@ class ProtocolTest {
         assertTrue(reused.isDirect)
         assertEquals(fresh.remaining(), reused.capacity())
     }
+    @Test fun searchStream() {
+        val lines = sequenceOf("event: x", """data: {"type":"response.output_text.delta","delta":"Sunny, "}""",
+            "data: not json", """data: {"type":"response.output_text.delta","delta":"20 C."}""",
+            """data: {"type":"response.completed"}""", """data: {"type":"response.output_text.delta","delta":"late"}""")
+        assertEquals("Sunny, 20 C.", inc.`fun`.joyride.skydive.SkydiveSearch.read(lines))
+        assertThrows(java.io.IOException::class.java) {
+            inc.`fun`.joyride.skydive.SkydiveSearch.read(sequenceOf("""data: {"type":"response.failed"}"""))
+        }
+        val body = inc.`fun`.joyride.skydive.SkydiveSearch.body("weather")
+        assertEquals("web_search", body.getJSONArray("tools").getJSONObject(0).getString("type"))
+        assertFalse(body.getBoolean("store"))
+        assertFalse(body.has("service_tier"))
+        assertEquals("required", body.getString("tool_choice"))
+        assertFalse(body.getJSONArray("tools").getJSONObject(0).getBoolean("external_web_access"))
+        assertTrue(inc.`fun`.joyride.skydive.SkydiveSearch.body("weather", live = true)
+            .getJSONArray("tools").getJSONObject(0).getBoolean("external_web_access"))
+        assertEquals("priority", inc.`fun`.joyride.skydive.SkydiveSearch.body("weather", true).getString("service_tier"))
+    }
     @Test fun signaling() {
         val offer = SkydiveSignaling.offer("sdp")
         assertEquals("skydive", offer.getJSONObject("session").getString("type"))
@@ -103,6 +121,12 @@ class ProtocolTest {
         assertEquals(2, drawing(ink).length())
         assertEquals("ink", drawing(ink).getString(0))
         assertEquals("annotations.clear", drawing(ink).getString(1))
+        assertEquals(0, offer.getJSONObject("session").getJSONArray("tools").length())
+        val tools = SkydiveSignaling.offer("sdp", SkydiveSignaling.Platform.MACOS_EVALUATION, false, true)
+            .getJSONObject("session").getJSONArray("tools")
+        val names = (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }
+        assertEquals(listOf("tv_volume", "tv_media", "tv_open_app", "tv_read_screen", "web_search", "live_web_search"), names)
+        assertFalse(tools.toString().contains("enum"))
         val answer = JSONObject("""{"session":{"id":"a"},"transport":{"type":"webrtc","sdp":"v=0"}}""")
         assertEquals("a", SkydiveSignaling.parse(answer).id())
         answer.getJSONObject("transport").put("dcid", 1)

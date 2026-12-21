@@ -54,7 +54,18 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
 
     fun dismissGreeting() = pointer.dismissGreeting()
 
-    fun announce(value: String) = banner.show(value).also { if (it) { pointer.dismissGreeting(); wake() } }
+    fun announce(value: String) = banner.show(value).also { working = null; if (it) { pointer.dismissGreeting(); wake() } }
+
+    // A slow tool's status, shown until it finishes unless the model's own words replace it first.
+    private var working: String? = null
+    fun working(value: String) {
+        if (banner.show(value, persistent = true)) { working = value; pointer.dismissGreeting(); wake() }
+    }
+    fun workDone(value: String) {
+        if (working != value) return
+        working = null
+        banner.fadeOut()
+    }
 
     fun draw(params: JSONObject, width: Int, height: Int): Boolean {
         if (!layer.isAttachedToWindow) return false
@@ -72,6 +83,7 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     }
 
     fun targetChanged(available: Boolean) {
+        working = null
         ink.clear()
         pointer.targetChanged(available)
         banner.dismiss()
