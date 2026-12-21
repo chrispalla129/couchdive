@@ -3,6 +3,7 @@ package inc.`fun`.joyride.skydive
 import android.accessibilityservice.AccessibilityService
 import android.app.*
 import android.content.*
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Rect
@@ -63,7 +64,9 @@ class SkydiveForeground : android.app.Service() {
         val projection = intent?.getParcelableExtra("projection", Intent::class.java)
         val task = intent?.getStringExtra("task")
         val access = SkydiveWindows.instance
-        if (access == null || task == null || projection == null) { stopSelf(); return START_NOT_STICKY }
+        // TVs send screenshots, so they need no screen sharing grant.
+        val tv = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+        if (access == null || task == null || (projection == null && !tv)) { stopSelf(); return START_NOT_STICKY }
         ax = access
         ax.dismissEndAlert()
         val manager = getSystemService(NotificationManager::class.java)!!
@@ -73,7 +76,7 @@ class SkydiveForeground : android.app.Service() {
             .setContentTitle(getString(R.string.session_active)).setContentText("Tap to stop sharing and control")
             .setContentIntent(stop).setOngoing(true).build()
         val audio = if (task.isEmpty()) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-        startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or audio)
+        startForeground(1, note, (if (projection != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0) or audio)
         microphone = if (task.isEmpty()) SessionMicrophone(
             record = { enabled, applied -> peer?.setRecording(enabled, applied) },
             status = { if (active === this) MainActivity.update(getString(it)) }
@@ -86,7 +89,8 @@ class SkydiveForeground : android.app.Service() {
             gesture = SkydiveGesture(ax, screen, controls!!, timing.getJSONObject("input").getLong("skydiveHoldMs"))
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)
-            check(ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
+            // On a TV, start over whatever is playing rather than going Home.
+            if (!tv) check(ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
             peer = SkydivePeer(this, task, projection, captureSize()).also { it.start() }
             main.postDelayed(deadline, handshake.toLong())
             main.postDelayed({ end(getString(R.string.pill_timeout), timedOut = true) },

@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.InputMethod
 import android.app.KeyguardManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.PowerManager
 import android.text.InputType
 import android.view.KeyEvent
@@ -11,6 +12,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.*
 import android.view.inputmethod.EditorInfo
+import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.MainActivity
 import inc.`fun`.joyride.StartWidget
 
@@ -58,8 +60,14 @@ class SkydiveWindows : AccessibilityService() {
         if (learning || key == KeyEvent.KEYCODE_UNKNOWN || event.keyCode != key) return false
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             val session = SkydiveForeground.active
-            if (session != null) session.end()
-            else startActivity(Intent().setClassName(this, "$packageName.WidgetStart").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            when {
+                session != null -> session.end()
+                // A TV needs no screen sharing prompt, so start over the current app when nothing else is needed.
+                packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) && ChatLogin(this).signedIn &&
+                    checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ->
+                    startForegroundService(Intent(this, SkydiveForeground::class.java).putExtra("task", ""))
+                else -> startActivity(Intent().setClassName(this, "$packageName.WidgetStart").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
         }
         return true // Consume both halves of the press so the button's usual action doesn't run.
     }

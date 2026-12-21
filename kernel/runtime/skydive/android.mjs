@@ -347,6 +347,9 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     // TV remote buttons the model may name as shortcuts.
     if (foreground && body.type === 'computer.hotkey' && ['home','back'].includes(body.name))
       return execute({...source, command:'key ' + body.name});
+    // The desktop's background dimming toggle (tool "bg", gesture on/off) has nothing to draw here.
+    if (body.type === 'computer.ink' && body.tool === 'bg' && ['on','off'].includes(body.gesture))
+      return {interrupted:false};
     if (body.type === 'computer.ink' || body.type === 'computer.annotations.clear') {
       if (!ink) throw new InvalidCommand('No ink surface');
       const picture = pictures.get(input_video_capture_ntp_ms);

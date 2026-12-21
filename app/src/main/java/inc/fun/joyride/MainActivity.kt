@@ -443,6 +443,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun share() {
+        // TVs send screenshots instead of sharing the screen, so skip Android's sharing prompt.
+        if (tv) {
+            pendingStart = false
+            if (!connected) message = getString(R.string.controls_timeout)
+            else if (login.signedIn && !live) startForegroundService(Intent(this, SkydiveForeground::class.java).putExtra("task", ""))
+            return refresh()
+        }
         val manager = getSystemService(MediaProjectionManager::class.java)!!
         val prompt = if (Build.VERSION.SDK_INT >= 34) {
             manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())

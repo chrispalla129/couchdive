@@ -41,7 +41,7 @@ internal class Description : SdpObserver {
 }
 
 internal class SkydivePeer(private val owner: SkydiveForeground, private val task: String,
-    private val permission: Intent, private var size: Pair<Int, Int>) : AutoCloseable {
+    private val permission: Intent?, private var size: Pair<Int, Int>) : AutoCloseable {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Skydive-WebRTC") }.asCoroutineDispatcher()
     private val scope = CoroutineScope(worker + SupervisorJob())
@@ -222,7 +222,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
             try {
                 if (closed) return@launch
                 val capturer = if (screenshots) SkydiveScreenshots(SkydiveWindows.instance!!)
-                else ScreenCapturerAndroid(permission, object : MediaProjection.Callback() {
+                else ScreenCapturerAndroid(permission!!, object : MediaProjection.Callback() {
                     override fun onStop() = finish(null)
                     override fun onCapturedContentResize(width: Int, height: Int) {
                         main.post { if (!closed) owner.observe() }
