@@ -1,55 +1,84 @@
-# <img src="docs/icon.svg" width="40" height="40" align="absmiddle" alt=""> Joyride
+# <img src="docs/icon.svg" width="40" height="40" align="absmiddle" alt=""> Joywatch
 
-An experimental port of OpenAI's Skydive to Android. **[Install Here](https://github.com/fundotinc/joyride/releases/latest)**
+Joywatch is a fork of [Joyride](https://github.com/fundotinc/joyride), fun.inc's experimental Android port of OpenAI's Skydive, adapted for **Android TV and Google TV**. You talk to it, and it drives your TV with the same controls as the remote: it opens apps, searches and clicks through menus.
 
-Joyride requires access to OpenAI’s Skydive, which is currently available to **ChatGPT Pro** users in supported regions outside the EU, Switzerland and the UK. See the [OpenAI announcement](https://openai.com/index/meet-skydive/) for full eligibility criteria.
+It was built and tested on a TCL QM851G (Google TV, Android 14, 32-bit ARM). Joywatch still works on phones; the TV changes only switch on when Android reports a TV (the `leanback` feature).
 
-The same APK works on 32-bit and 64-bit ARM phones running **Android 13 or later**.
+Like Joyride, Joywatch needs access to OpenAI's Skydive, which is currently available to **ChatGPT Pro** users in supported regions outside the EU, Switzerland and the UK. See the [OpenAI announcement](https://openai.com/index/meet-skydive/) for full eligibility criteria.
 
-[![Discord](https://img.shields.io/discord/1544483755685585028?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/qYBbGmwBhr)
+## What's different from Joyride
 
-https://github.com/user-attachments/assets/b813320c-8d24-4f45-96f4-c1636f3f0c61
+### Remote control and setup
+- **Sign in from your phone.** The TV shows a QR code and a short code (the same device-code sign-in the Codex CLI uses) instead of opening a Google or ChatGPT sign-in page, which doesn't work with a remote.
+- **No tear animation.** The opening "unwrap" gesture needs a touchscreen, so the package starts already open.
+- **D-pad navigation.** Every button can be focused and shows a focus ring, and each page starts with something selected.
+- **TV launcher support.** Joywatch appears in the TV's app list with a proper 320×180 banner. Widget and Quick Settings options are hidden, since TVs have neither.
+- **The Discord link is gone.**
 
-[Install the latest APK](https://github.com/fundotinc/joyride/releases/latest)
+### Starting sessions with a remote button
+- Press **Info** on the remote to start a session on top of whatever you're watching, and press it again to stop. The session starts without opening Joywatch, without a screen-sharing prompt and without going Home.
+- To use a different button, choose **••• → Remote button**, then press the button you want. Navigation keys (arrows, Select, Back, Home, volume and power) can't be chosen. Buttons the TV keeps for itself, such as the mic button and most streaming-app buttons, never reach Joywatch; if nothing happens, try another one. **Turn off** disables the button.
+- The remote's mic button can't be used: the TV sends it straight to Google's assistant, and only a full voice assistant app can replace that.
 
-## How to use
+### How the AI controls the TV
+- **Clicks work like the remote's Select.** TV apps ignore touch input, so a click selects the item under the pointer through accessibility (focus, then click), with a touch fallback.
+- **Remote keys.** Arrow keys move the remote's focus, Return presses Select, Escape is Back and the Home key goes to the TV home screen.
+- **The AI is told it's on a TV.** OpenAI's service only offers a macOS profile, so at the start of each session Joywatch sends a short note explaining the remote controls and listing your installed apps.
+- **Quick app launch.** Cmd+Space (Spotlight), then an app's name, opens that app directly, like the remote's streaming buttons. Names are matched against installed apps, TV apps first.
 
-1. Unpack the Joyride package.
-2. Sign in with ChatGPT.
-3. Tap **Enable app access**, then turn on [**Joyride Controls**](docs/controls.jpg) in Android’s Accessibility settings.
-4. Tap **Start**.
+### Keeping video smooth
+Screen sharing made video stutter badly on the test TV: the GPU had to draw a second copy of the screen 60 times a second, and the TV dropped around 20 frames a second during playback. On TVs, Joywatch now:
+- **sends about 3 screenshots a second** through its accessibility service instead of mirroring the screen (Android allows accessibility screenshots at most every 333 ms);
+- **hides its pointer overlay** after 5 seconds of inactivity, so the GPU doesn't blend a full-screen layer over the video;
+- **turns off WebRTC's echo canceller**, which had nothing to cancel because Joywatch never plays audio.
 
-On Samsung Galaxy, go to **Accessibility → Installed apps → Joyride Controls** and turn on the top switch.
+With these changes, a session missed about 1 display frame in 12 seconds during YouTube playback, and Joywatch's own CPU use fell from about 65% to about 29% of one core (with the optimized `tv` build below).
 
-To launch from Quick Settings, open the **•••** menu, choose **Add to Quick Settings**, and confirm. Tap the Joyride tile to start a session. When it shows **Active**, tap it again to stop sharing.
+### Encoder fallback
+Some TVs expose no hardware H.264 encoder to apps (the test TV's MediaTek chip registers only decoders), which made sessions fail with "H.264 failed". Joywatch falls back to Android's software encoder.
 
-To add a home screen widget, open the **•••** menu and choose [**Add Widget to Home**](docs/widget.png). Tap Joy in the widget to start a session. The widget stays empty until the session ends and Joy returns.
+## Install
 
-During a session, Joyride shares your screen and microphone audio with OpenAI. Return to Joyride and tap **Stop** to end sharing. Sessions end automatically after 10 minutes.
+There are no prebuilt releases yet; build it yourself.
 
-Choose **••• → Mute microphone** in Joyride while connecting or during a call. Screen sharing and remote control continue. Choose **Unmute microphone** in the same menu to speak again.
+1. Install JDK 21, Android SDK 37 and Build Tools 37.0.0, set `JAVA_HOME` and `ANDROID_HOME`, and enable network debugging on the TV.
+2. Build the optimized TV version and install it:
+   ```sh
+   ./gradlew assembleTv
+   adb connect <tv-ip>:5555
+   adb install -r app/build/outputs/apk/tv/app-tv.apk
+   ```
+   The `tv` build is minified and not debuggable, which makes it noticeably faster on TV hardware. It uses the debug signing key and the package name `inc.fun.joyride.debug`, so it installs over a debug build without losing your sign-in.
+3. Open **Joyride** from the TV's app list and sign in with your phone.
+4. Turn on **Joyride Controls** in the TV's Accessibility settings. Android blocks this for apps installed outside the Play Store, and Google TV may not show the usual "Allow restricted settings" option. If so, allow it over adb first:
+   ```sh
+   adb shell appops set inc.fun.joyride.debug ACCESS_RESTRICTED_SETTINGS allow
+   ```
+5. Press **Start**, or the Info button, and start talking.
+
+During a session, Joywatch shares screenshots and microphone audio with OpenAI. Sessions end automatically after 10 minutes.
+
+## TCL TVs
+
+TCL's startup manager (`TclAppBoot`) blocks apps from waking up in the background. Two consequences:
+- After installing an update, open Joywatch once before using the remote button. If **Joyride Controls** stays disconnected, turn it off and on again in Accessibility settings.
+- Avoid `adb shell uiautomator dump` and force-stopping apps that have accessibility services (including launchers like Projectivy). Both disconnect the services, and the startup manager may stop them from reconnecting.
+
+## Known limitations
+- Copy-protected video (Netflix, for example) shows up black in screenshots, so the AI can't see it.
+- Joywatch can't tell when the AI is thinking, because OpenAI's service sends no signal for it.
+- The AI sees about 3 pictures a second, so its picture can be up to a third of a second old after each action.
 
 ## Develop
 
-Use JDK 21, Android SDK 37, Build Tools 37.0.0 or 36.0.0, and Node 24+. Set `JAVA_HOME` and `ANDROID_HOME`.
-
-For a debug build, run `./gradlew assembleDebug` and install `app/build/outputs/apk/debug/app-debug.apk`.
-Look for **Joyride Dev** and **Joyride Controls (Dev)** when testing alongside the release app.
-
 ```sh
-./gradlew testDebugUnitTest lintRelease
-node --test tests/*.test.mjs
-./gradlew connectedDebugAndroidTest  # Set ANDROID_SERIAL first
+./gradlew assembleDebug testDebugUnitTest   # debug build and unit tests
+node --test tests/*.test.mjs                 # protocol tests
+./gradlew assembleTv                         # optimized TV build
 ```
 
-The [device benchmark](docs/benchmark.md) runs locally without a ChatGPT account.
-
-## Release
-
-Bump `versionCode` and `versionName` in `app/build.gradle.kts`. Point `SKYDROID_KEY_DIR` (default `~/.local/share/skydroid`) at the original `release.p12` (alias `skydroid`) and its one-line `password` file.
-
-Run `./scripts/release.sh` to test, sign, and verify. Attach `joyride.apk` and `joyride.apk.sha256` from `app/build/outputs/apk/release/` to a private GitHub Release.
+The debug build can be profiled with `simpleperf`; the `tv` build can't.
 
 ---
 
-[MIT License](LICENSE). Made by [fun.inc](https://fun.inc/). Not affiliated with OpenAI.
+Based on [Joyride](https://github.com/fundotinc/joyride) by [fun.inc](https://fun.inc/). [MIT License](LICENSE). Not affiliated with OpenAI, fun.inc or TCL.
