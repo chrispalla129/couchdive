@@ -6,6 +6,7 @@ import android.app.KeyguardManager
 import android.content.Intent
 import android.os.PowerManager
 import android.text.InputType
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.*
@@ -17,6 +18,23 @@ class SkydiveWindows : AccessibilityService() {
     companion object {
         var instance: SkydiveWindows? = null
             private set
+        // While Joyride's button picker is open, every key goes to the picker.
+        @Volatile var learning = false
+        // Keys a remote needs for navigating, never offered as the Joyride button.
+        val RESERVED_KEYS = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_POWER,
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE, KeyEvent.KEYCODE_TAB)
+        private fun prefs(context: android.content.Context) =
+            context.getSharedPreferences("setup", android.content.Context.MODE_PRIVATE)
+        /** The remote button that starts and stops Joyride; KEYCODE_UNKNOWN means none. */
+        fun remoteKey(context: android.content.Context) = prefs(context).getInt("remote_key", KeyEvent.KEYCODE_INFO)
+        fun setRemoteKey(context: android.content.Context, code: Int) = prefs(context).edit().putInt("remote_key", code).apply()
+        fun remoteKeyName(context: android.content.Context): String = when (val code = remoteKey(context)) {
+            KeyEvent.KEYCODE_UNKNOWN -> "Off"
+            else -> KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_").removePrefix("PROG_").split('_')
+                .joinToString(" ") { it.lowercase().replaceFirstChar(Char::uppercase) }
+        }
     }
     override fun onServiceConnected() {
         instance = this
@@ -33,6 +51,18 @@ class SkydiveWindows : AccessibilityService() {
         return super.onUnbind(intent)
     }
     override fun onInterrupt() { SkydiveForeground.active?.end() }
+
+    // The remote's mic button goes straight to Google's assistant, so a spare button starts or stops Joyride.
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        val key = remoteKey(this)
+        if (learning || key == KeyEvent.KEYCODE_UNKNOWN || event.keyCode != key) return false
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val session = SkydiveForeground.active
+            if (session != null) session.end()
+            else startActivity(Intent().setClassName(this, "$packageName.WidgetStart").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        return true // Consume both halves of the press so the button's usual action doesn't run.
+    }
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val active = SkydiveForeground.active ?: return
         if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) active.interruptInput()

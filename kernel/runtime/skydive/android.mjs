@@ -337,8 +337,16 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
       return result;
     }
     if (drag && body.type !== 'computer.move') throw new InvalidCommand('Expected drag motion or release');
-    if (foreground && body.type === 'computer.hotkey' && body.name === 'spotlight')
-      return execute({...source, command:'key spotlight'});
+    if (foreground && body.type === 'computer.hotkey' && body.name === 'spotlight') {
+      // The app name typed next may share this picture, like any keyboard editing step.
+      const picture = pictures.get(input_video_capture_ntp_ms);
+      const result = await execute({...source, command:'key spotlight'});
+      if (!result.interrupted) edit = {stamp:input_video_capture_ntp_ms, picture};
+      return result;
+    }
+    // TV remote buttons the model may name as shortcuts.
+    if (foreground && body.type === 'computer.hotkey' && ['home','back'].includes(body.name))
+      return execute({...source, command:'key ' + body.name});
     if (body.type === 'computer.ink' || body.type === 'computer.annotations.clear') {
       if (!ink) throw new InvalidCommand('No ink surface');
       const picture = pictures.get(input_video_capture_ntp_ms);
@@ -394,7 +402,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
         pictures.clear();
         inputEpoch++;
       }
-      console.error('Skydive rejected command:', kind, reason);
+      console.error('Skydive rejected command:', kind, reason, String(type).slice(0, 64), error.message);
       events.interrupt();
       return {invalid:true};
     }

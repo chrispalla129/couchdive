@@ -25,7 +25,7 @@ const timers = {setTimeout(ms, _, {signal}) {
   });
 }};
 const Buffer = {byteLength: utf8Size};
-const console = {error() {}};
+const console = {error(...args) { nativeLog(args.map(String).join(' ')); }};
 function finish(error) {
   endCall(Boolean(error), error?.code === 'SKYDIVE_ACCESS', error?.code === 'SKYDIVE_LIMIT');
 }
@@ -41,6 +41,13 @@ function call(_, {method, params}) {
     dispatch(id, method, JSON.stringify(params));
   });
 }
+// The service only offers a macOS profile, so tell the model how this screen really works.
+const TV_BRIEFING = 'Device note, no reply needed: this screen is an Android TV (Google TV), not a Mac. ' +
+  'It is operated like a TV remote. Clicking an item selects it. Arrow keys move the remote\'s focus and ' +
+  'Return presses Select. Escape is the Back button and the Home key goes to the TV home screen. ' +
+  'Always open apps with Spotlight instead of navigating menus: press Cmd+Space, type the app\'s exact ' +
+  'name and press Return. It opens the app directly from any screen. ' +
+  'There is no hover, right-click menu or window management.';
 let voice, ink;
 async function start(config) {
   ink = config.ink === true;
@@ -48,7 +55,16 @@ async function start(config) {
   stream = await openSkydive('phone', call, undefined, {sessionId:randomUUID()}, finish);
   session = typedSession({
     voice, instruction:voice ? undefined : config.task,
-    send:event => sendMessage(JSON.stringify(event)), ready:activate, close:finish,
+    send:event => sendMessage(JSON.stringify(event)), close:finish,
+    ready:() => {
+      activate();
+      if (voice && config.tv === true) {
+        const apps = Array.isArray(config.apps) && config.apps.length
+          ? ' Installed apps: ' + config.apps.slice(0, 80).join(', ') + '.' : '';
+        session.append(TV_BRIEFING + apps).then(() => nativeLog('TV briefing delivered'),
+          error => nativeLog('TV briefing failed: ' + error.message));
+      }
+    },
     redirect:stream.redirect, linkChanged:() => stream.redirect({forgetPictures:true}),
     commands:stream.receive, onLabel:stream.announce,
   });

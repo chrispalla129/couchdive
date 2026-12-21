@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android TV home-screen banner (320x180dp): Joy on black. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><solid android:color="#000000"/></shape></item>
+    <item android:drawable="@drawable/cursor" android:gravity="center" android:width="120dp" android:height="120dp"/>
+</layer-list>

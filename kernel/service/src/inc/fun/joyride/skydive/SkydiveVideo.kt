@@ -66,6 +66,7 @@ internal class SkydiveVideo(context: EglBase.Context,
     val failed: () -> Unit) : VideoEncoderFactory {
     companion object {
         const val MAX_FPS = 30
+        const val SOFTWARE_FPS = 10
 
         // Keep the same pixel budget in both orientations and even H.264 dimensions.
         fun captureSize(width: Int, height: Int): Pair<Int, Int> {
@@ -83,7 +84,14 @@ internal class SkydiveVideo(context: EglBase.Context,
         }
     }
 
-    private val factory = HardwareVideoEncoderFactory(context, false, false)
+    // Some TVs expose no hardware H.264 encoder to apps; fall back to Android's software one.
+    private val factory: VideoEncoderFactory = HardwareVideoEncoderFactory(context, false, false)
+        .takeIf { hw -> hw.supportedCodecs.any { it.name == "H264" } }
+        ?: SoftwareH264EncoderFactory.find(context)
+        ?: HardwareVideoEncoderFactory(context, false, false)
+
+    // Software encoding at 30 fps takes over a CPU core on a TV and makes playing video stutter.
+    val maxFps = if (factory is SoftwareH264EncoderFactory) SOFTWARE_FPS else MAX_FPS
     // Preserve the clock across encoder recreation on the same connection.
     private val clock = PictureClock()
     override fun getSupportedCodecs() = factory.supportedCodecs.filter { it.name == "H264" }.toTypedArray()

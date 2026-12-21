@@ -1,6 +1,7 @@
 package inc.`fun`.joyride.skydive
 
 import android.content.*
+import android.content.pm.PackageManager
 import android.media.projection.MediaProjection
 import android.os.*
 import android.util.Log
@@ -51,11 +52,14 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     private var factory: PeerConnectionFactory? = null
     private var pc: PeerConnection? = null
     private var video: VideoSource? = null
+    private var fps = SkydiveVideo.MAX_FPS
     private var track: VideoTrack? = null
     private var audio: AudioSource? = null
     private var mic: AudioTrack? = null
     private var texture: SurfaceTextureHelper? = null
-    private var capture: ScreenCapturerAndroid? = null
+    private var capture: VideoCapturer? = null
+    // TVs drop video frames while the screen is mirrored, so they send screenshots instead.
+    private val screenshots = owner.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     @Volatile private var channel: DataChannel? = null
     @Volatile private var exchange: SkydiveSignaling? = null
     @Volatile private var closed = false
@@ -126,6 +130,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 }, { finish("Video encoding failed") })
                 stage = "H.264"
                 check(encoder.supportedCodecs.isNotEmpty())
+                fps = if (screenshots) 3 else encoder.maxFps
                 val builder = PeerConnectionFactory.builder().setVideoEncoderFactory(encoder)
                     .setVideoDecoderFactory(HardwareVideoDecoderFactory(context))
                 val device = if (voice) JavaAudioDeviceModule.builder(owner.applicationContext).createAudioDeviceModule() else null
@@ -145,13 +150,17 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 peer.setAudioPlayout(false)
                 peer.setAudioRecording(false)
                 if (voice) {
-                    val source = f.createAudioSource(MediaConstraints()).also { audio = it }
+                    // Nothing is played back, so echo cancellation has no reference and only costs a TV's CPU.
+                    val constraints = MediaConstraints().apply {
+                        if (screenshots) mandatory.add(MediaConstraints.KeyValuePair("googEchoCancellation", "false"))
+                    }
+                    val source = f.createAudioSource(constraints).also { audio = it }
                     mic = f.createAudioTrack("mic", source).apply { check(setEnabled(false)) }
                     peer.addTransceiver(mic, RtpTransceiver.RtpTransceiverInit(SEND_RECV))
                 } else peer.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,
                     RtpTransceiver.RtpTransceiverInit(SEND_ONLY))
                 val source = f.createVideoSource(true).also { video = it }
-                source.adaptOutputFormat(size.first, size.second, SkydiveVideo.MAX_FPS)
+                source.adaptOutputFormat(size.first, size.second, fps)
                 track = f.createVideoTrack("screen", source)
                 val sender = peer.addTransceiver(track, RtpTransceiver.RtpTransceiverInit(SEND_ONLY)).sender
                 SkydiveVideo.configure(sender)
@@ -179,7 +188,9 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 }
                 if (closed) return@launch
                 stage = "Answer"
-                calls.post("start", JSONObject().put("id", answer.id()).put("task", task).put("ink", ink))
+                calls.post("start", JSONObject().put("id", answer.id()).put("task", task).put("ink", ink)
+                    .put("tv", screenshots)
+                    .put("apps", org.json.JSONArray(owner.appNames())))
                 Description().also { peer.setRemoteDescription(it,
                     SessionDescription(SessionDescription.Type.ANSWER, answer.sdp())) }.await()
             } catch (e: SkydiveSignaling.Status) {
@@ -199,8 +210,8 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
             if (closed || next == size) return@launch
             size = next
             try {
-                video?.adaptOutputFormat(next.first, next.second, SkydiveVideo.MAX_FPS)
-                capture?.changeCaptureFormat(next.first, next.second, SkydiveVideo.MAX_FPS)
+                video?.adaptOutputFormat(next.first, next.second, fps)
+                capture?.changeCaptureFormat(next.first, next.second, fps)
             } catch (_: Exception) { finish("Screen resize failed") }
         }
     }
@@ -210,7 +221,8 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
         scope.launch {
             try {
                 if (closed) return@launch
-                val capturer = ScreenCapturerAndroid(permission, object : MediaProjection.Callback() {
+                val capturer = if (screenshots) SkydiveScreenshots(SkydiveWindows.instance!!)
+                else ScreenCapturerAndroid(permission, object : MediaProjection.Callback() {
                     override fun onStop() = finish(null)
                     override fun onCapturedContentResize(width: Int, height: Int) {
                         main.post { if (!closed) owner.observe() }
@@ -226,7 +238,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 })
                 capture = capturer
                 live = true
-                capturer.startCapture(size.first, size.second, SkydiveVideo.MAX_FPS)
+                capturer.startCapture(size.first, size.second, fps)
                 main.post { if (!closed) owner.connected(voice) }
             } catch (_: Exception) { finish("Screen capture failed") }
         }

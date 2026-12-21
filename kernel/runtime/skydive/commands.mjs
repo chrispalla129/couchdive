@@ -27,7 +27,7 @@ export function desktopInk(command, frame) {
   if ((!writing && !/^pen[2-7]?$/.test(typeof tool === 'string' ? tool : '')) ||
       (gesture != null && gesture !== 'stroke') || !Array.isArray(points) ||
       !points.length || points.length > 4096 || (size != null && (!Number.isFinite(size) || size <= 0)))
-    throw new InvalidCommand('Unsupported ink');
+    throw new InvalidCommand('Unsupported ink ' + String(tool).slice(0, 24) + '/' + String(gesture).slice(0, 24));
   if (writing && (typeof text !== 'string' || !text.trim() || text.length > 8192 || points.length !== 1))
     throw new InvalidCommand('Invalid ink text');
   const xy = [];
@@ -65,6 +65,8 @@ function chord(raw, held) {
   const shift = mods.delete('shift') ? 'shift+' : '';
   if (mods.size > 1) return;
   const [mod] = mods;
+  // Cmd+Space is Spotlight; on Android it opens the app launcher.
+  if (mod === 'cmd' && !shift && key === 'space') return 'spotlight';
   if (mod === 'ctrl' || mod === 'cmd') {
     if (key === 'z') return 'ctrl+' + shift + 'z';
     if (!shift && /^[acxv]$/.test(key)) return 'ctrl+' + key;

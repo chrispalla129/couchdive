@@ -32,6 +32,16 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
         addView(banner, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
             .apply { setMargins(dp(16), topInset + dp(8), dp(16), dp(48)) })
     }
+    // On a TV the full-screen overlay is blended by the GPU on every frame and makes video stutter,
+    // so it hides while the AI isn't pointing, drawing or announcing.
+    private val autoHide = ax.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    private val hide = Runnable { layer.visibility = View.INVISIBLE }
+    private fun wake() {
+        if (!autoHide) return
+        layer.visibility = View.VISIBLE
+        layer.removeCallbacks(hide)
+        layer.postDelayed(hide, 5_000L)
+    }
     init {
         pointer.connecting()
         wm.addView(layer, layout(MATCH_PARENT, MATCH_PARENT, FLAG_NOT_TOUCHABLE or FLAG_KEEP_SCREEN_ON))
@@ -39,11 +49,12 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
 
     fun connected(voice: Boolean) {
         if (voice) pointer.greet() else pointer.finishConnecting()
+        wake()
     }
 
     fun dismissGreeting() = pointer.dismissGreeting()
 
-    fun announce(value: String) = banner.show(value).also { if (it) pointer.dismissGreeting() }
+    fun announce(value: String) = banner.show(value).also { if (it) { pointer.dismissGreeting(); wake() } }
 
     fun draw(params: JSONObject, width: Int, height: Int): Boolean {
         if (!layer.isAttachedToWindow) return false
@@ -52,11 +63,12 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
             banner.dismiss()
             return true
         }
-        return ink.add(params, width, height).also { if (it) pointer.dismissGreeting() }
+        return ink.add(params, width, height).also { if (it) { pointer.dismissGreeting(); wake() } }
     }
 
     fun point(x: Float, y: Float, press: Boolean, travelMs: Long = 100) {
         pointer.point(x, y, press, travelMs)
+        wake()
     }
 
     fun targetChanged(available: Boolean) {
@@ -99,6 +111,7 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     }
 
     override fun close() {
+        layer.removeCallbacks(hide)
         targetChanged(false)
         if (layer.parent != null) wm.removeViewImmediate(layer)
     }

@@ -2,5 +2,6 @@
     android:description="@string/access"
     android:accessibilityEventTypes="typeWindowsChanged|typeWindowStateChanged|typeViewFocused|typeViewTextSelectionChanged|typeViewTextChanged|typeTouchInteractionStart"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagInputMethodEditor|flagReportViewIds"
-    android:canRetrieveWindowContent="true" android:canPerformGestures="true" />
+    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagInputMethodEditor|flagReportViewIds|flagRequestFilterKeyEvents"
+    android:canRetrieveWindowContent="true" android:canPerformGestures="true"
+    android:canRequestFilterKeyEvents="true" android:canTakeScreenshot="true" />

@@ -56,6 +56,30 @@ private fun Context.label(words: CharSequence, size: Int = 15, color: Int = mute
         breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
     }
 
+// A TV remote moves focus with the D-pad, so every control shows a blue ring while focused.
+internal fun View.remoteFocus(radius: Int = 100) {
+    isFocusable = true
+    val ring = GradientDrawable().apply {
+        cornerRadius = context.dp(radius).toFloat()
+        setStroke(context.dp(3), 0xff67b3ff.toInt())
+    }
+    setOnFocusChangeListener { v, focused -> v.foreground = if (focused) ring else null }
+}
+
+/** A crisp QR code: one pixel per module, scaled up without smoothing. */
+private class QrView(context: Context, text: String) : ImageView(context) {
+    init {
+        val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0,
+            mapOf(com.google.zxing.EncodeHintType.MARGIN to 2))
+        val bitmap = android.graphics.Bitmap.createBitmap(matrix.width, matrix.height, android.graphics.Bitmap.Config.ARGB_8888)
+        for (x in 0 until matrix.width) for (y in 0 until matrix.height)
+            bitmap.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
+        setImageDrawable(android.graphics.drawable.BitmapDrawable(resources, bitmap).apply { isFilterBitmap = false })
+        scaleType = ScaleType.FIT_CENTER
+        contentDescription = "QR code for $text"
+    }
+}
+
 private fun Context.title(words: CharSequence) = label(words, 24, ink).apply {
     letterSpacing = -.008f
     isAccessibilityHeading = true
@@ -89,6 +113,7 @@ private fun Context.pill(words: String, primary: Boolean = true, tap: () -> Unit
             setColor(if (primary) Color.WHITE else 0xff262626.toInt())
         }
         setOnClickListener { tap() }
+        remoteFocus()
     }
 
 private fun Context.supportsArt() =
@@ -146,7 +171,10 @@ internal class WelcomeView(context: Context, opened: Boolean, private val next: 
         minimumHeight = context.dp(48)
         gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
     }
-    private val action = context.pill("Next", tap = next).apply { visibility = INVISIBLE }
+    private val action = context.pill("Next", tap = next).apply {
+        visibility = INVISIBLE
+        isFocusedByDefault = true
+    }
     private val still = context.still()
     private var art: SkyView? = null
     private var ready = false
@@ -259,21 +287,24 @@ internal class SetupView(
 ) : LinearLayout(context) {
     private val heading = context.title("")
     private val detail = context.label("").apply { accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE }
-    private val action = context.pill("", tap = primary)
+    private val action = context.pill("", tap = primary).apply { isFocusedByDefault = true }
     private val later = context.pill("Skip for now", false, skip)
     private val center: FrameLayout
+    private val kind: SkyView.Scene
 
     init {
         orientation = VERTICAL
         setPagePadding(top = context.dp(4))
+        clipToPadding = false // The Back button sits in the padding; keep its focus ring whole.
         addView(ImageButton(context).apply {
             setImageResource(R.drawable.back)
             contentDescription = "Back"
             background = null
             setOnClickListener { back() }
+            remoteFocus(24)
         }, LayoutParams(context.dp(48), context.dp(48)).apply { marginStart = -context.dp(18) })
         addView(heading, MATCH_PARENT, WRAP_CONTENT)
-        val kind = if (access) SkyView.Scene.ACCESS else SkyView.Scene.SIGN_IN
+        kind = if (access) SkyView.Scene.ACCESS else SkyView.Scene.SIGN_IN
         center = object : FrameLayout(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -360,10 +391,34 @@ internal class SetupView(
     }
 
     fun show(title: String, body: CharSequence, button: String, canSkip: Boolean = false, busy: Boolean = false) {
+        if (center.getChildAt(0) is QrView) {
+            center.removeAllViews()
+            center.addView(context.illustration(kind), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
+        }
+        text(title, body, button, canSkip, busy)
+    }
+
+    /** Sign-in from a phone: the QR code opens OpenAI's page, where the user types [code]. */
+    fun showCode(title: String, url: String, code: String) {
+        if ((center.getChildAt(0) as? QrView)?.contentDescription?.endsWith(url) != true) {
+            center.removeAllViews()
+            center.addView(QrView(context, url), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
+        }
+        val body = SpannableStringBuilder("Scan the code, sign in, then enter\n")
+            .append(code, android.text.style.RelativeSizeSpan(2f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        body.setSpan(android.text.style.ForegroundColorSpan(ink), body.length - code.length, body.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        text(title, body, "Waiting for your phone…", canSkip = false, busy = true)
+        detail.contentDescription = "Scan the code, sign in, then enter ${code.toCharArray().joinToString(" ")}"
+    }
+
+    private fun text(title: String, body: CharSequence, button: String, canSkip: Boolean, busy: Boolean) {
         heading.text = title
         detail.text = body
+        detail.contentDescription = null
         action.text = button
-        action.isEnabled = !busy
+        // Stay enabled while busy so the remote's focus doesn't jump to Back, where OK would cancel.
+        // MainActivity ignores presses while a sign-in is running.
         action.alpha = if (busy) .6f else 1f
         later.visibility = if (canSkip) VISIBLE else GONE
     }
@@ -440,7 +495,7 @@ private class AccessArt(context: Context) : View(context) {
     }
 }
 
-internal class HomeView(context: Context, start: () -> Unit, options: (View) -> Unit, discord: () -> Unit) :
+internal class HomeView(context: Context, start: () -> Unit, options: (View) -> Unit) :
     FrameLayout(context) {
     private val art = context.illustration(SkyView.Scene.HOME)
     private val control = FrameLayout(context)
@@ -453,6 +508,7 @@ internal class HomeView(context: Context, start: () -> Unit, options: (View) -> 
         contentDescription = context.getString(R.string.more_options)
         filterTouchesWhenObscured = true
         setOnClickListener { options(it) }
+        remoteFocus(24)
     }
     private val button = object : Button(context) {
         override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
@@ -482,6 +538,8 @@ internal class HomeView(context: Context, start: () -> Unit, options: (View) -> 
         filterTouchesWhenObscured = true
         setOnClickListener { start() }
         setOnLongClickListener { options(menu); true }
+        remoteFocus(102)
+        isFocusedByDefault = true
     }
 
     init {
@@ -499,12 +557,6 @@ internal class HomeView(context: Context, start: () -> Unit, options: (View) -> 
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPagePadding()
-            addView(context.label("Join our Discord", color = ink, weight = 600).apply {
-                setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.external, 0)
-                compoundDrawablePadding = context.dp(4)
-                minimumHeight = context.dp(48)
-                setOnClickListener { discord() }
-            }, WRAP_CONTENT, WRAP_CONTENT)
             addView(context.label(context.getText(R.string.home_credit), size = 14).apply {
                 // Match the bottom baseline of the standard setup captions.
                 setLastBaselineToBottomHeight(status.paint.fontMetricsInt.descent)

@@ -18,6 +18,8 @@ class ChatLogin(context: Context) {
         // Finish before Android's three-minute shortService limit, including the last socket read.
         private const val CALLBACK_TIMEOUT_MS = 170_000L
         const val RETURN_SCHEME = "inc.fun.joyride.signin"
+        // OpenAI's device codes expire after 15 minutes.
+        private const val DEVICE_TIMEOUT_MS = 15 * 60_000L
     }
 
     private val returnMessage = context.getString(R.string.return_to_finish)
@@ -126,6 +128,49 @@ class ChatLogin(context: Context) {
             }
             throw SocketTimeoutException("Sign-in expired")
         }
+    }
+
+    /** Device-code sign-in (the flow `codex login --device-auth` uses): the TV shows a code, a phone signs in. */
+    suspend fun deviceLogin(showCode: suspend (url: String, code: String) -> Unit) {
+        val start = postJson("$issuer/api/accounts/deviceauth/usercode", JSONObject().put("client_id", client))
+            ?: throw ExchangeFailed(404)
+        val id = start.getString("device_auth_id")
+        val code = start.optString("user_code").ifEmpty { start.getString("usercode") }
+        // The server sends the interval as a string ("5").
+        val interval = start.optString("interval").toLongOrNull()?.coerceIn(1, 30) ?: 5
+        showCode("$issuer/codex/device", code)
+        val until = android.os.SystemClock.elapsedRealtime() + DEVICE_TIMEOUT_MS
+        while (true) {
+            // 403 and 404 mean the phone hasn't finished yet.
+            val result = postJson("$issuer/api/accounts/deviceauth/token",
+                JSONObject().put("device_auth_id", id).put("user_code", code))
+            if (result != null) {
+                exchange(mapOf("grant_type" to "authorization_code", "code" to result.getString("authorization_code"),
+                    "redirect_uri" to "$issuer/deviceauth/callback", "code_verifier" to result.getString("code_verifier")))
+                return
+            }
+            if (android.os.SystemClock.elapsedRealtime() > until) throw SocketTimeoutException("Sign-in code expired")
+            kotlinx.coroutines.delay(interval * 1000)
+        }
+    }
+
+    /** Returns the JSON body on 200, null on 403/404 (still pending), and throws on anything else. */
+    private fun postJson(url: String, body: JSONObject): JSONObject? {
+        val request = URL(url).openConnection() as HttpsURLConnection
+        try {
+            request.instanceFollowRedirects = false
+            request.connectTimeout = 10000
+            request.readTimeout = 15000
+            request.requestMethod = "POST"
+            request.doOutput = true
+            request.setRequestProperty("Content-Type", "application/json")
+            request.outputStream.use { it.write(body.toString().toByteArray()) }
+            return when (val status = request.responseCode) {
+                200 -> request.inputStream.use { JSONObject(String(it.readNBytes(131072))) }
+                403, 404 -> null
+                else -> throw ExchangeFailed(status)
+            }
+        } finally { request.disconnect() }
     }
 
     class Denied : Exception()

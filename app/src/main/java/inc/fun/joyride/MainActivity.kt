@@ -25,22 +25,14 @@ import android.widget.*
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.ComponentActivity
-import androidx.browser.auth.AuthTabIntent
-import androidx.browser.customtabs.CustomTabsClient
 import inc.`fun`.joyride.art.*
 import inc.`fun`.joyride.skydive.SkydiveForeground
 import inc.`fun`.joyride.skydive.SkydiveWindows
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import java.net.UnknownHostException
 
 class MainActivity : ComponentActivity() {
-    // Only the state-checked loopback request can authenticate the user.
-    private val authTab = AuthTabIntent.registerActivityResultLauncher(this) { result ->
-        if (result.resultCode == AuthTabIntent.RESULT_CANCELED) cancelCallback?.invoke()
-    }
     private enum class Page { WELCOME, SIGN_IN, ACCESS, HOME }
     private val login by lazy { ChatLogin(applicationContext) }
     private val setup by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
@@ -51,6 +43,7 @@ class MainActivity : ComponentActivity() {
     // A service can still be enabled while Android is rebinding it after an update.
     private val controlsEnabled get() = connected || isServiceEnabled(contentResolver, controls)
     private val controlsWait = ControlsWait()
+    private val tv by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
     private val main = Handler(Looper.getMainLooper())
     private val reconnectTimeout = Runnable { refresh() }
     private val back = OnBackInvokedCallback { goBack() }
@@ -124,7 +117,8 @@ class MainActivity : ComponentActivity() {
         }
         if (intro == null) pages.removeAllViews()
         val screen = when (next) {
-            Page.WELCOME -> WelcomeView(this, unwrapped) {
+            // Dragging the tear needs a touchscreen, so start with the package already open.
+            Page.WELCOME -> WelcomeView(this, opened = true) {
                 unwrapped = true
                 setup.edit().putBoolean("welcomed", true).apply()
                 show(Page.SIGN_IN)
@@ -133,9 +127,11 @@ class MainActivity : ComponentActivity() {
             Page.ACCESS -> SetupView(this, true, ::goBack, ::enableAccess, ::skip)
             Page.HOME -> HomeView(this, {
                 if (live) SkydiveForeground.active?.end() else startVoice()
-            }, ::options) { browse(Uri.parse("https://discord.gg/qYBbGmwBhr")) }
+            }, ::options)
         }
         pages.addView(screen, MATCH_PARENT, MATCH_PARENT)
+        // Give the remote's D-pad somewhere to start on every page.
+        screen.post { if (!screen.hasFocus()) screen.restoreDefaultFocus() }
         if (intro != null) {
             // Cover the greeting in place. Joy stays at his final pose until the new page passes.
             intro.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -153,7 +149,11 @@ class MainActivity : ComponentActivity() {
 
     private fun goBack() {
         when (page) {
-            Page.SIGN_IN -> { unwrapped = true; show(Page.WELCOME) }
+            Page.SIGN_IN -> {
+                loginJob?.cancel()
+                unwrapped = true
+                show(Page.WELCOME)
+            }
             Page.ACCESS -> {
                 if (accessStep != AccessStep.INTRO && controlsEnabled) return finishSetup()
                 when (accessStep) {
@@ -193,9 +193,9 @@ class MainActivity : ComponentActivity() {
         when (val view = current) {
             is SetupView -> if (page == Page.SIGN_IN) {
                 val title = "I'm powered by ChatGPT"
-                if (finishingLogin) view.show(title, getString(R.string.sharing_notice), "Finishing sign-in…", busy = true)
-                else if (signing) view.show(title, "Finish sign-in in your browser, then return here.",
-                    if (browserUrl == null) "Opening sign-in…" else "Continue sign-in", busy = browserUrl == null)
+                val code = deviceCode
+                if (signing && code != null) view.showCode("Sign in on your phone", code.first, code.second)
+                else if (signing) view.show(title, getString(R.string.sharing_notice), "Getting a sign-in code…", busy = true)
                 else view.show(title,
                     signInError ?: getString(R.string.sharing_notice),
                     if (login.signedIn) "Continue" else "Sign in with ChatGPT")
@@ -211,7 +211,7 @@ class MainActivity : ComponentActivity() {
             is HomeView -> {
                 if ((accessDenied || awaitingLogin) && !live) {
                     if (signing || (accessDenied && (!awaitingLogin || signInError != null))) {
-                        return view.showAccount(signing, finishingLogin, browserUrl != null, signInError, ::signIn)
+                        return view.showAccount(signing, false, false, signInError, ::signIn)
                     }
                     message = signInError.orEmpty()
                     awaitingLogin = false
@@ -230,7 +230,7 @@ class MainActivity : ComponentActivity() {
                         ControlsWait.Result.IDLE -> Unit
                     }
                 }
-                if (!widgetStart && !live && !pendingStart && message.isEmpty() && visible.value === this) {
+                if (!tv && !widgetStart && !live && !pendingStart && message.isEmpty() && visible.value === this) {
                     offerWidget = offerWidget || StartWidget.takeOffer(this, setup)
                 }
                 val status = if (controlsWait.deadline != 0L) getString(R.string.controls_wait) else message
@@ -239,89 +239,43 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun browse(uri: Uri) {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, uri))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "A web browser is required.", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun openSignIn(uri: Uri): Boolean {
-        val browser = CustomTabsClient.getPackageName(this, null)
-        if (browser != null && CustomTabsClient.isAuthTabSupported(this, browser)) {
-            val tab = AuthTabIntent.Builder().build()
-            tab.intent.setPackage(browser)
-            try {
-                tab.launch(authTab, uri, ChatLogin.RETURN_SCHEME)
-                return true
-            } catch (_: ActivityNotFoundException) {
-                // The browser may have changed since the capability check.
-            }
-        }
-        startActivity(Intent(Intent.ACTION_VIEW, uri))
-        return false
-    }
-
     private fun signIn() {
-        val switching = page == Page.HOME
-        if (!switching && login.signedIn) return show(Page.ACCESS)
+        if (page == Page.HOME) {
+            // Switching accounts starts over on the sign-in page, which has room for the QR code.
+            accessDenied = false
+            login.signOut()
+            setup.edit().remove("finished").apply()
+            show(Page.SIGN_IN)
+        } else if (login.signedIn) return show(Page.ACCESS)
         awaitingLogin = true
-        if (signing) {
-            try {
-                browserUrl?.let { openSignIn(it) }
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(this, "A web browser is required.", Toast.LENGTH_LONG).show()
-            }
-            return
-        }
+        if (signing) return
         signing = true
         signInError = null
         refresh()
         val auth = login
-        val app = applicationContext
-        val service = Intent(app, SignInService::class.java)
-        fun finishCallback() {
-            if (cancelCallback == null) return
-            cancelCallback = null
-            browserUrl = null
-            app.stopService(service)
-        }
-        loginScope.launch {
+        loginJob = loginScope.launch {
             val failure = runCatching {
-                auth.login(switching = switching, openBrowser = { uri, cancel ->
+                auth.deviceLogin { url, code ->
                     withContext(Dispatchers.Main) {
-                        val activity = awaitActivity()
-                        activity.startForegroundService(service)
-                        cancelCallback = cancel
-                        browserUrl = uri
-                        activity.openSignIn(uri)
-                    }
-                }, awaitReturn = {
-                    withContext(Dispatchers.Main) {
-                        finishCallback()
-                        finishingLogin = true
+                        deviceCode = url to code
                         visible.value?.refresh()
-                        awaitActivity()
-                        Unit
                     }
-                })
-            }.exceptionOrNull()
-            withContext(Dispatchers.Main) {
-                finishCallback()
-                signing = false
-                finishingLogin = false
-                signInError = when (failure) {
-                    null -> null
-                    is ActivityNotFoundException -> "A web browser is required."
-                    is ChatLogin.Denied -> "Sign-in didn’t complete. Try again."
-                    is UnknownHostException -> "Couldn’t reach OpenAI. Check your connection and try again."
-                    is TimeoutCancellationException, is java.net.SocketTimeoutException -> "Sign-in timed out. Try again."
-                    is ChatLogin.ExchangeFailed -> "OpenAI couldn’t complete sign-in (HTTP ${failure.status}). Try again."
-                    else -> "Sign-in didn’t finish. Check your browser and try again."
                 }
-                if (failure != null) android.util.Log.w("Joyride", "Sign-in failed: " + failure.javaClass.simpleName)
-                visible.value?.refresh()
+            }.exceptionOrNull()
+            withContext(NonCancellable + Dispatchers.Main) {
+                signing = false
+                deviceCode = null
+                signInError = when (failure) {
+                    null, is CancellationException -> null
+                    is UnknownHostException -> "Couldn’t reach OpenAI. Check your connection and try again."
+                    is java.net.SocketTimeoutException ->
+                        if (failure.message == "Sign-in code expired") "The sign-in code expired. Try again."
+                        else "Sign-in timed out. Try again."
+                    is ChatLogin.ExchangeFailed -> "OpenAI couldn’t complete sign-in (HTTP ${failure.status}). Try again."
+                    else -> "Sign-in didn’t finish. Try again."
+                }
+                if (signInError != null) android.util.Log.w("Joyride", "Sign-in failed: " + failure!!.javaClass.simpleName)
+                visible.value?.let { if (it.page == Page.SIGN_IN) it.show(Page.SIGN_IN, rebuild = true) else it.refresh() }
             }
         }
     }
@@ -400,6 +354,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Learns the remote button that starts and stops Joyride from the next press. */
+    private fun pickRemoteButton() {
+        SkydiveWindows.learning = true
+        dialog = AlertDialog.Builder(this).setTitle(R.string.remote_button_title).setMessage(R.string.remote_button_help)
+            .setNeutralButton(R.string.remote_button_off) { _, _ -> SkydiveWindows.setRemoteKey(this, KeyEvent.KEYCODE_UNKNOWN) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .setOnDismissListener { SkydiveWindows.learning = false }
+            .setOnKeyListener { picker, code, event ->
+                // Navigation keys work the dialog itself; any other button is the new choice.
+                if (code in SkydiveWindows.RESERVED_KEYS) return@setOnKeyListener false
+                if (event.action == KeyEvent.ACTION_UP) {
+                    SkydiveWindows.setRemoteKey(this, code)
+                    picker.dismiss()
+                    Toast.makeText(this, getString(R.string.remote_button_set, SkydiveWindows.remoteKeyName(this)), Toast.LENGTH_SHORT).show()
+                }
+                true
+            }.show()
+    }
+
     private fun options(anchor: View) {
         if (pendingStart || signing || popup != null) return
         val options = PopupMenu(this, anchor, Gravity.END, 0, R.style.InstantPopupMenu)
@@ -414,14 +387,20 @@ class MainActivity : ComponentActivity() {
             popup = options
             return options.show()
         }
-        options.menu.add(R.string.add_widget).setOnMenuItemClickListener {
+        // TVs have no Quick Settings, and their launchers don't take widgets.
+        if (!tv) options.menu.add(R.string.add_widget).setOnMenuItemClickListener {
             addWidget()
             true
         }
-        options.menu.add(R.string.add_tile).setOnMenuItemClickListener {
+        if (!tv) options.menu.add(R.string.add_tile).setOnMenuItemClickListener {
             addTile()
             true
         }
+        if (tv) options.menu.add(getString(R.string.remote_button, SkydiveWindows.remoteKeyName(this)))
+            .setOnMenuItemClickListener {
+                pickRemoteButton()
+                true
+            }
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             options.menu.add(R.string.replay_setup).setOnMenuItemClickListener {
                 unwrapped = false
@@ -541,13 +520,10 @@ class MainActivity : ComponentActivity() {
         private const val SCREEN = 2
         private val visible = MutableStateFlow<MainActivity?>(null)
         private val loginScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("ChatGPT sign-in"))
-        private const val RETURN_TIMEOUT_MS = 180_000L
-        private suspend fun awaitActivity() = withTimeout(RETURN_TIMEOUT_MS) { visible.filterNotNull().first() }
 
-        private var finishingLogin = false
         private var signing = false
-        private var browserUrl: Uri? = null
-        private var cancelCallback: (() -> Unit)? = null
+        private var deviceCode: Pair<String, String>? = null
+        private var loginJob: Job? = null
         private var signInError: String? = null
         private var message = ""
         private var denialPending = false

@@ -15,6 +15,11 @@
     <string name="widget_description">Start a voice session with Joy.</string>
     <string name="add_widget">Add Widget to Home</string>
     <string name="add_tile">Add to Quick Settings</string>
+    <string name="remote_button">Remote button: %1$s</string>
+    <string name="remote_button_title">Choose a remote button</string>
+    <string name="remote_button_help">Press the button on your remote that should start and stop Joyride. Its usual action won\'t work while Joyride Controls is on.\n\nIf nothing happens, your TV keeps that button for itself, so try another.</string>
+    <string name="remote_button_off">Turn off</string>
+    <string name="remote_button_set">Remote button: %1$s</string>
     <string name="tile_active">Active</string>
     <string name="tile_inactive">Inactive</string>
     <string name="tile_already_added">Joyride is already in Quick Settings.</string>

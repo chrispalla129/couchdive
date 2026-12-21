@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.os.*
 import android.util.Log
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import inc.`fun`.joyride.MainActivity
 import inc.`fun`.joyride.R
@@ -38,6 +39,10 @@ class SkydiveForeground : android.app.Service() {
     private var microphone: SessionMicrophone? = null
     internal val muted get() = microphone?.muted
     private var target: SkydiveWindows.Target? = null
+    // Spotlight arms a quick app launch: typed text within this window names the app.
+    private var launcherArmed = 0L
+    private var launchedUntil = 0L
+    private val LAUNCHER_ARMED_MS = 15_000L
     private var serial = 0L
     private var w = 0
     private var h = 0
@@ -125,6 +130,7 @@ class SkydiveForeground : android.app.Service() {
             peer?.resize(captureSize())
         }
         controls?.targetChanged(next != null)
+        Log.i("Joyride", "Target window: " + (next?.app ?: "none"))
         target = next
         interruptInput()
     }
@@ -161,30 +167,116 @@ class SkydiveForeground : android.app.Service() {
             return done(true)
         }
         observe()
-        val window = target ?: return done(false)
-        if (p.optLong("input_window", -1) != generation || w == 0) return done(false)
+        val window = target ?: run {
+            Log.w("Joyride", "Rejected $method: no controllable window in front")
+            return done(false)
+        }
+        if (p.optLong("input_window", -1) != generation || w == 0) {
+            Log.w("Joyride", "Rejected $method: picture is stale (window ${p.optLong("input_window", -1)} vs $generation)")
+            return done(false)
+        }
         // Shortcuts and typing can start an action without moving the pointer.
         if (method == "press_key" || method == "type_text") controls?.dismissGreeting()
         try {
             when (method) {
                 "skydive_label" -> done(controls?.announce(p.getString("text")) == true)
                 "skydive_ink" -> done(controls?.draw(p, w, h) == true)
-                "type_text" -> done(SkydiveEditor.apply(ax, window, p, p.getString("text")))
+                "type_text" -> done(if (SystemClock.uptimeMillis() < launcherArmed) launchApp(p.getString("text"))
+                    else SkydiveEditor.apply(ax, window, p, p.getString("text")))
                 "press_key" -> done(when (p.getString("key").lowercase()) {
                     "back","esc","escape","browser_back","browserback","alt+left" ->
                         ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
                     "spotlight" -> {
-                        val home = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
-                        val pkg = home?.activityInfo?.packageName ?: return done(false)
-                        ax.startActivity(Intent(Intent.ACTION_ALL_APPS).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        // Like Spotlight on a Mac: the next typed text names an app to open.
+                        launcherArmed = SystemClock.uptimeMillis() + LAUNCHER_ARMED_MS
+                        controls?.announce("Type an app name")
                         true
                     }
-                    else -> SkydiveEditor.apply(ax, window, p, null)
+                    // The Return that would confirm Spotlight; the app is already opening.
+                    "return", "enter" -> SystemClock.uptimeMillis() < launchedUntil ||
+                        SkydiveEditor.apply(ax, window, p, null) || dpad(p.getString("key"))
+                    else -> SkydiveEditor.apply(ax, window, p, null) || dpad(p.getString("key"))
                 })
+                // TV apps rarely answer touch, so click the item under the pointer the way a remote would.
+                "click" -> if (p.optString("mouse_button") != "right" && clickItem(window, p)) {
+                    gesture!!.apply("skydive_cursor", p, w, h) {}
+                    done(true)
+                } else gesture!!.apply(method, p, w, h, done)
                 else -> gesture!!.apply(method, p, w, h, done)
             }
-        } catch (_: Exception) { done(false) }
+        } catch (e: Exception) {
+            Log.w("Joyride", "Rejected $method: ${e.javaClass.simpleName}")
+            done(false)
+        }
     }
+
+    // Launchable apps, TV launcher entries first; Joyride itself is left out.
+    private fun launchable() = listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER).flatMap {
+        packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(it), 0)
+    }.filter { it.activityInfo.packageName != packageName }
+
+    /** Installed app names, for the model's briefing. */
+    fun appNames() = launchable().map { it.loadLabel(packageManager).toString().trim() }.filter { it.isNotEmpty() }.distinct()
+
+    /** Opens the installed app whose name best matches [query]; TV launcher entries first. */
+    private fun launchApp(query: String): Boolean {
+        launcherArmed = 0
+        fun norm(s: CharSequence) = s.toString().lowercase().filter { it.isLetterOrDigit() }
+        val want = norm(query)
+        if (want.isEmpty()) return false
+        val apps = launchable().map { it to norm(it.loadLabel(packageManager)) }
+        val match = apps.firstOrNull { it.second == want } ?: apps.firstOrNull { it.second.startsWith(want) }
+            ?: apps.firstOrNull { it.second.isNotEmpty() && (want in it.second || it.second in want) }
+        if (match == null) {
+            controls?.announce("No app named $query")
+            Log.i("Joyride", "Launch: no app matches \"$query\"")
+            return false
+        }
+        val info = match.first.activityInfo
+        ax.startActivity(Intent(Intent.ACTION_MAIN).setClassName(info.packageName, info.name)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+        launchedUntil = SystemClock.uptimeMillis() + LAUNCHER_ARMED_MS
+        Log.i("Joyride", "Launch: \"$query\" -> ${info.packageName}")
+        return true
+    }
+
+    /** Clicks (or focuses and selects) the deepest actionable item under the picture point. */
+    private fun clickItem(window: SkydiveWindows.Target, p: JSONObject): Boolean {
+        val x = p.optInt("x", -1) * screen.width() / w + screen.left
+        val y = p.optInt("y", -1) * screen.height() / h + screen.top
+        val root = ax.windows.firstOrNull { it.id == window.id }?.root ?: return false
+        var clickable: AccessibilityNodeInfo? = null
+        var focusable: AccessibilityNodeInfo? = null
+        val bounds = Rect()
+        val pending = ArrayDeque(listOf(root))
+        var budget = 3000 // Bound the walk on huge trees; children are only visited inside the point.
+        while (pending.isNotEmpty() && budget-- > 0) {
+            val node = pending.removeFirst()
+            node.getBoundsInScreen(bounds)
+            if (!node.isVisibleToUser || !bounds.contains(x, y)) continue
+            // Breadth-first, so a later match is at least as deep as an earlier one.
+            if (node.isEnabled && node.isClickable) clickable = node
+            if (node.isEnabled && node.isFocusable) focusable = node
+            for (i in 0 until node.childCount) node.getChild(i)?.let(pending::addLast)
+        }
+        val item = clickable ?: focusable ?: return false
+        if (item.isFocusable && !item.isFocused) item.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val ok = (item.isClickable && item.performAction(AccessibilityNodeInfo.ACTION_CLICK)) ||
+            (item.isFocusable && ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DPAD_CENTER))
+        Log.i("Joyride", "Click item ${item.className} ${item.viewIdResourceName ?: ""} at $x,$y -> $ok")
+        return ok
+    }
+
+    // Outside a text field, arrows and Enter drive the D-pad: TV apps move focus with it.
+    private fun dpad(key: String): Boolean = ax.performGlobalAction(when (key.lowercase()) {
+        "up" -> AccessibilityService.GLOBAL_ACTION_DPAD_UP
+        "down" -> AccessibilityService.GLOBAL_ACTION_DPAD_DOWN
+        "left" -> AccessibilityService.GLOBAL_ACTION_DPAD_LEFT
+        "right" -> AccessibilityService.GLOBAL_ACTION_DPAD_RIGHT
+        "enter", "return" -> AccessibilityService.GLOBAL_ACTION_DPAD_CENTER
+        "home" -> AccessibilityService.GLOBAL_ACTION_HOME
+        else -> return false
+    })
 
     fun end(reason: String? = null, timedOut: Boolean = false, accessDenied: Boolean = false) {
         if (active !== this) return
