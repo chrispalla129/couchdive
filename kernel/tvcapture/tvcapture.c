@@ -38,6 +38,7 @@ static int send_all(int fd, const void* data, size_t size) {
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
   void* library = dlopen("/system_ext/lib/libthal_display.so", 2 /* RTLD_NOW */);
+  if (!library) library = dlopen("/vendor/lib/libthal_display.so", 2);
   capture_t capture = library ? (capture_t)dlsym(library, "thal_display_capture") : 0;
   if (!capture) { puts("no capture library"); return 3; }
   int port = atoi(argv[1]), fd = socket(2 /* AF_INET */, 1 /* SOCK_STREAM */, 0);

@@ -35,16 +35,16 @@ import inc.`fun`.joyride.R
 import kotlin.math.roundToInt
 
 internal fun Context.dp(value: Int) = (resources.displayMetrics.density * value).roundToInt()
-private val ink = 0xffe6e6e6.toInt()
+internal val ink = 0xffe6e6e6.toInt()
 private val muted = 0xffa1a1a6.toInt()
 
 // MainActivity already accounts for the system bars and display cutout.
-private fun View.setPagePadding(top: Int = 0) {
+internal fun View.setPagePadding(top: Int = 0) {
     val side = context.dp(30)
     setPadding(side, top, side, context.dp(24))
 }
 
-private fun Context.label(words: CharSequence, size: Int = 15, color: Int = muted, weight: Int = 500) =
+internal fun Context.label(words: CharSequence, size: Int = 15, color: Int = muted, weight: Int = 500) =
     TextView(this).apply {
         text = words
         textSize = size.toFloat()
@@ -80,7 +80,7 @@ private class QrView(context: Context, text: String) : ImageView(context) {
     }
 }
 
-private fun Context.title(words: CharSequence) = label(words, 24, ink).apply {
+internal fun Context.title(words: CharSequence) = label(words, 24, ink).apply {
     letterSpacing = -.008f
     isAccessibilityHeading = true
     minimumHeight = lineHeight
@@ -283,7 +283,8 @@ private fun Context.illustration(scene: SkyView.Scene) = FrameLayout(this).apply
 
 /** The two account and access steps share nOS's title, interactive stage and footer. */
 internal class SetupView(
-    context: Context, access: Boolean, back: () -> Unit, private val primary: () -> Unit, skip: () -> Unit
+    context: Context, access: Boolean, back: () -> Unit, private val primary: () -> Unit, skip: () -> Unit,
+    val art: View? = null, step: String = ""
 ) : LinearLayout(context) {
     private val heading = context.title("")
     private val detail = context.label("").apply { accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE }
@@ -296,13 +297,17 @@ internal class SetupView(
         orientation = VERTICAL
         setPagePadding(top = context.dp(4))
         clipToPadding = false // The Back button sits in the padding; keep its focus ring whole.
-        addView(ImageButton(context).apply {
-            setImageResource(R.drawable.back)
-            contentDescription = "Back"
-            background = null
-            setOnClickListener { back() }
-            remoteFocus(24)
-        }, LayoutParams(context.dp(48), context.dp(48)).apply { marginStart = -context.dp(18) })
+        addView(FrameLayout(context).apply {
+            clipChildren = false
+            addView(ImageButton(context).apply {
+                setImageResource(R.drawable.back)
+                contentDescription = "Back"
+                background = null
+                setOnClickListener { back() }
+                remoteFocus(24)
+            }, FrameLayout.LayoutParams(context.dp(48), context.dp(48)).apply { marginStart = -context.dp(18) })
+            addView(context.label(step, 14), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+        }, MATCH_PARENT, context.dp(48))
         addView(heading, MATCH_PARENT, WRAP_CONTENT)
         kind = if (access) SkyView.Scene.ACCESS else SkyView.Scene.SIGN_IN
         center = object : FrameLayout(context) {
@@ -314,7 +319,7 @@ internal class SetupView(
                 getChildAt(0).measure(exact, exact)
             }
         }
-        center.addView(context.illustration(kind), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
+        center.addView(art ?: context.illustration(kind), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
         addView(center, LayoutParams(MATCH_PARENT, context.dp(180), 1f))
         addView(detail, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(20) })
         addView(action, MATCH_PARENT, WRAP_CONTENT)
@@ -396,6 +401,15 @@ internal class SetupView(
             center.addView(context.illustration(kind), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
         }
         text(title, body, button, canSkip, busy)
+    }
+
+    /** A page whose buttons change with what the TV can do. */
+    fun ask(title: String, body: CharSequence, button: String, tap: () -> Unit,
+            other: String? = null, otherTap: () -> Unit = {}, busy: Boolean = false) {
+        text(title, body, button, other != null, busy)
+        action.setOnClickListener { tap() }
+        later.text = other
+        later.setOnClickListener { otherTap() }
     }
 
     /** Sign-in from a phone: the QR code opens OpenAI's page, where the user types [code]. */

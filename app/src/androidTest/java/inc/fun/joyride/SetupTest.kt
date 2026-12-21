@@ -12,20 +12,18 @@ import android.service.quicksettings.TileService
 import android.text.Spanned
 import android.text.method.LinkMovementMethod
 import android.text.style.CharacterStyle
-import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.view.inspector.WindowInspector
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.ListView
 import android.widget.TextView
 import android.widget.VideoView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import inc.`fun`.joyride.art.HomeView
 import inc.`fun`.joyride.art.GalaxyGuideView
+import inc.`fun`.joyride.art.SettingsView
 import inc.`fun`.joyride.art.SetupView
 import inc.`fun`.joyride.art.WelcomeView
 import inc.`fun`.joyride.art.dp
@@ -257,31 +255,20 @@ class SetupTest {
         }
     }
 
-    @Test fun bothShortcutsOpenTheSameMenuBelowMoreOptions() = withSetup(true, true, true) {
+    @Test fun bothShortcutsOpenTheSameSettings() = withSetup(true, true, true) {
         for (longPress in listOf(false, true)) {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { a ->
-                    val anchor = a.controls().single { it.contentDescription == "More options" }
                     if (longPress) assertTrue(a.button("Start").performLongClick())
-                    else assertTrue(anchor.performClick())
+                    else assertTrue(a.controls().single { it.contentDescription == "More options" }.performClick())
+                    val settings = a.window.decorView.descendants().filterIsInstance<SettingsView>().single()
+                    val texts = settings.descendants().filterIsInstance<TextView>().toList()
+                    val labels = texts.map { it.text.toString() }
+                    for (label in listOf("Add Widget to Home", "Add to Quick Settings", "Replay setup",
+                        "Switch account or workspace", "Sign out")) assertTrue(label, label in labels)
+                    assertTrue((texts.single { it.text == "Replay setup" }.parent as View).performClick())
+                    assertTrue(a.window.decorView.descendants().any { it is WelcomeView })
                 }
-                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-                scenario.onActivity { a ->
-                    val list = WindowInspector.getGlobalWindowViews().asSequence()
-                        .flatMap { it.descendants() }.filterIsInstance<ListView>().single { it.isShown }
-                    val labels = (0 until list.count).map { (list.getItemAtPosition(it) as MenuItem).title }
-                    assertEquals(listOf("Add Widget to Home", "Add to Quick Settings", "Replay setup",
-                        "Switch account or workspace", "Sign out"), labels)
-                    val anchor = a.controls().single { it.contentDescription == "More options" }
-                    val buttonPosition = IntArray(2).also(anchor::getLocationOnScreen)
-                    val menuPosition = IntArray(2).also(list::getLocationOnScreen)
-                    val gap = menuPosition[1] - buttonPosition[1] - anchor.height
-                    assertTrue("Gap below the options button was $gap px", gap in 0..a.dp(16))
-                    val replay = labels.indexOf("Replay setup")
-                    assertTrue(list.performItemClick(list.getChildAt(replay), replay, list.getItemIdAtPosition(replay)))
-                    assertFalse("The popup should close immediately", list.isAttachedToWindow)
-                }
-                scenario.onActivity { a -> assertTrue(a.controls().any { it is WelcomeView }) }
             }
         }
     }

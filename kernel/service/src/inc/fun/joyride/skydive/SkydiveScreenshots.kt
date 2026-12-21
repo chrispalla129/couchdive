@@ -181,6 +181,8 @@ internal class SkydiveScreenshots(private val ax: AccessibilityService) : VideoC
             shown = null
             chip?.close()
             chip = null
+            if (screenshotMs != Long.MAX_VALUE)
+                SkydiveVideoPictures.prefs(ax).edit().putLong("screenshot_ms", screenshotMs).apply()
         }
         observer.onCapturerStopped()
     }

@@ -10,6 +10,8 @@ Like Joyride, Joywatch needs access to OpenAI's Skydive, which is currently avai
 
 ### Remote control and setup
 - **Sign in from your phone.** The TV shows a QR code and a short code (the same device-code sign-in the Codex CLI uses) instead of opening a Google or ChatGPT sign-in page, which doesn't work with a remote.
+- **Setup that fits the TV.** After sign-in, setup turns on app access, checks that the microphone can hear you from your seat (nothing is saved or sent), shows which remote button starts a session, and offers the capture chip if the TV has one Joywatch can use. Everything after sign-in can be skipped, and **••• → Set up again** repeats it.
+- **Settings page.** **•••** on the home page opens every option with its current value. **About this TV** lists the hardware that matters to Joywatch, which is useful for comparing TVs.
 - **No tear animation.** The opening "unwrap" gesture needs a touchscreen, so the package starts already open.
 - **D-pad navigation.** Every button can be focused and shows a focus ring, and each page starts with something selected.
 - **TV launcher support.** Joywatch appears in the TV's app list with a proper 320×180 banner. Widget and Quick Settings options are hidden, since TVs have neither.
@@ -26,7 +28,7 @@ Like Joyride, Joywatch needs access to OpenAI's Skydive, which is currently avai
 - **Waits for the screen to settle.** After each batch of actions, Joywatch reports back only once a picture taken at least 0.4 s after the last action has arrived (up to 1.5 s), so the AI doesn't act on a screen that hasn't caught up.
 - **The AI is told it's on a TV.** OpenAI's service only offers a macOS profile, so at the start of each session Joywatch sends a short note explaining the remote controls and listing your installed apps.
 - **TV tools.** TV sessions declare their own function tools to Skydive (`session.tools`), which the app answers: `tv_open_app` opens an installed app by name, `tv_volume` changes the volume (Android forwards it to an HDMI soundbar), `tv_media` plays, pauses or skips, `tv_app_search` opens an app's own search results without its letter grid (SmartTube through a YouTube search link; other apps through their search screen, where they have one), and `tv_read_screen` returns the app's readable text with the highlighted item marked (password fields are left out). Play and pause each do only one thing, so the AI can't fight a pause you made with the remote, and it's told to leave alone anything it didn't do.
-- **What's playing.** `tv_media` can also say what's playing and where it is, jump to a time, and skip by seconds, in apps that report it to Android. This needs one command: `adb shell cmd notification allow_listener inc.fun.joyride.debug/inc.fun.joyride.skydive.MediaListener`.
+- **What's playing.** `tv_media` can also say what's playing and where it is, jump to a time, and skip by seconds, in apps that report it to Android. Allow it under **••• → What's playing**. If your TV has no screen for that, run `adb shell cmd notification allow_listener inc.fun.joyride.debug/inc.fun.joyride.skydive.MediaListener`.
 - **Web search without the browser.** `web_search` searches OpenAI's cached copy of the web, which is quicker but can be out of date; `live_web_search` reads pages live, for news, scores, weather and schedules. Both go through the Codex endpoint on your ChatGPT sign-in with Codex's fast model, return a short text answer the AI repeats in its bubble, and count against your ChatGPT usage. "Searching the web..." shows while one runs; searches take about 4–5 seconds. **••• → Fast web search** asks for priority processing, which is faster but uses up your usage faster. Off by default.
 - **Your remote wins.** A press on the real remote during a session cancels the AI's queued actions. (The protocol's `computer.input.nack` would also tell the AI, but the service rejects it from this client.)
 - **Spotlight still works.** Cmd+Space, then an app's name, opens that app with nothing shown on screen. It also takes `volume up 3`, `volume down 2`, `mute`, `unmute`, `play` and `pause`, in case the AI skips the tools.
@@ -44,13 +46,15 @@ While something plays, an ordinary screenshot can freeze the video. On the test 
 
 **••• → Pictures during video** chooses between 2 and 3: *Automatic* measures the TV, *Smooth* always uses 3, and *Live* always uses 2. If video stutters during a session, choose *Smooth*. The capture chip is used first whenever it's on.
 
-**••• → Capture chip** appears only on TVs with TCL's capture library (`/system_ext/lib/libthal_display.so`). Only Android's debugging user may use that hardware, so:
+**••• → Capture chip** appears only on TVs with TCL's capture library (`libthal_display.so` in `/system_ext/lib` or `/vendor/lib`). Only Android's debugging user may use that hardware, so:
 1. Turn on USB debugging in the TV's Developer options. The TV must also accept debugging on network port 5555, as the test TV does, even after a restart.
 2. Turn on **Capture chip**, and when the TV asks, tick "Always allow" and choose **Allow**.
 
 This gives Joywatch's own key debugging access to the TV, which is powerful: it can run any adb command. Joywatch uses it to take pictures with a small helper ([`kernel/tvcapture`](kernel/tvcapture/tvcapture.c)) and to let itself start after a restart. Turning the option off deletes the key. To also remove it from the TV's list, choose **Revoke USB debugging authorisations** in Developer options; that removes your computers too.
 
-Only the TCL QM851G has been tested, so 1 may not work on other TCL TVs, and 2 hasn't been tried on a TV that is fast enough for it. `adb logcat -s Joyride` shows which one is in use, on lines starting with `Pictures:`.
+**Other TVs.** Only the TCL QM851G has been tested. The library is TCL's, but the hardware service under it is MediaTek's, so TVs from other brands with a MediaTek chip may have it too. [SharpCapture](https://github.com/08Robfin/SharpCapture) uses MediaTek's capture on a Sharp Google TV, also through adb and without root, but with a different program. Joywatch would need its own support for each such TV; until then they use 2 or 3. If **About this TV** says a TV has MediaTek's capture hardware that Joywatch can't use yet, it's a good candidate.
+
+The capture chip may not work on other TCL TVs, and 2 hasn't been tried on a TV that is fast enough for it. `adb logcat -s Joyride` shows which one is in use, on lines starting with `Pictures:`.
 
 Joywatch also shows a still pointer instead of an animated one, and turns off WebRTC's echo canceller, which had nothing to cancel because Joywatch never plays audio.
 
@@ -80,7 +84,7 @@ There are no prebuilt releases yet; build it yourself.
    ```
    The `tv` build is minified and not debuggable, which makes it noticeably faster on TV hardware. It uses the debug signing key and the package name `inc.fun.joyride.debug`, so it installs over a debug build without losing your sign-in.
 3. Open **Joyride** from the TV's app list and sign in with your phone.
-4. Turn on **Joyride Controls** in the TV's Accessibility settings. Android blocks this for apps installed outside the Play Store, and Google TV may not show the usual "Allow restricted settings" option. If so, allow it over adb first:
+4. Follow the setup steps. The first turns on **Joyride Controls** in the TV's Accessibility settings. Android blocks this for apps installed outside the Play Store, and Google TV may not show the usual "Allow restricted settings" option. If so, allow it over adb first:
    ```sh
    adb shell appops set inc.fun.joyride.debug ACCESS_RESTRICTED_SETTINGS allow
    ```

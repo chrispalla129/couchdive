@@ -15,37 +15,77 @@
     <string name="widget_description">Start a voice session with Joy.</string>
     <string name="add_widget">Add Widget to Home</string>
     <string name="add_tile">Add to Quick Settings</string>
-    <string name="remote_button">Remote button: %1$s</string>
     <string name="remote_button_title">Choose a remote button</string>
     <string name="remote_button_help">Press the button on your remote that should start and stop Joyride. Its usual action won\'t work while Joyride Controls is on.\n\nIf nothing happens, your TV keeps that button for itself, so try another.</string>
     <string name="remote_button_off">Turn off</string>
-    <string name="remote_button_set">Remote button: %1$s</string>
-    <string name="fast_search">Fast web search: %1$s</string>
-    <string name="fast_search_on">On</string>
-    <string name="fast_search_off">Off</string>
-    <string name="fast_search_enabled">Fast web search on. Searches answer sooner but use up your ChatGPT usage faster.</string>
-    <string name="fast_search_disabled">Fast web search off.</string>
-    <string name="video_pictures">Pictures during video: %1$s</string>
     <string name="video_pictures_title">Pictures during video</string>
     <!-- Same order as SkydiveVideoPictures.Choice. -->
-    <string-array name="video_pictures_short">
-        <item>Automatic</item>
-        <item>Smooth</item>
-        <item>Live</item>
-    </string-array>
     <string-array name="video_pictures_choices">
         <item>Automatic: live if this TV can do it without freezing the video</item>
         <item>Smooth video: the AI sees a still picture, refreshed when needed</item>
         <item>Live pictures: the video may stutter on some TVs</item>
     </string-array>
-    <string name="capture_chip">Capture chip: %1$s</string>
-    <string name="capture_chip_title">Use this TV\'s capture chip?</string>
-    <string name="capture_chip_help">This TV can show the AI live video without stuttering, but only through Android\'s debugging access.\n\n1. Turn on USB debugging in the TV\'s Developer options.\n2. Tap Continue. When the TV asks, tick “Always allow” and choose Allow.\n\nThis lets Joyride run debugging commands on this TV. It uses that to take pictures and to let itself start after a restart. Turning this off deletes Joyride\'s key.</string>
-    <string name="capture_chip_continue">Continue</string>
-    <string name="capture_chip_enabled">Capture chip on.</string>
-    <string name="capture_chip_disabled">Capture chip off. Joyride\'s debugging key is deleted.</string>
-    <string name="capture_chip_no_adb">Couldn\'t reach this TV\'s debugging access. Turn on USB debugging in Developer options, then try again.</string>
-    <string name="capture_chip_not_allowed">The TV didn\'t allow it. Try again and choose Allow.</string>
+    <string name="settings">Settings</string>
+    <string name="on">On</string>
+    <string name="off">Off</string>
+    <string name="next">Continue</string>
+    <string name="skip">Skip for now</string>
+    <string name="not_now">Not now</string>
+    <string name="settings_voice">Voice and remote</string>
+    <string name="settings_microphone">Microphone</string>
+    <string name="settings_button">Remote button</string>
+    <string name="settings_video">Video</string>
+    <string name="settings_tools">Tools</string>
+    <string name="settings_shortcuts">Shortcuts</string>
+    <string name="settings_app">App</string>
+    <string name="settings_account">Account</string>
+    <string name="fast_search">Fast web search</string>
+    <string name="fast_search_on">On: answers sooner, but uses up your ChatGPT usage faster</string>
+    <string name="fast_search_off">Off: slower answers, normal ChatGPT usage</string>
+    <string name="now_playing">What\'s playing</string>
+    <string name="now_playing_help">%1$s: with notification access, the AI can name what\'s playing and jump to a time. Joyride doesn\'t read your notifications.</string>
+    <string name="now_playing_adb">This TV has no screen for notification access. To allow it, run this on a computer connected with adb:\n\nadb shell cmd notification allow_listener %1$s/inc.fun.joyride.skydive.MediaListener</string>
+    <string name="capture_chip">Capture chip</string>
+    <string name="capture_chip_on">On: live pictures, smooth video</string>
+    <string name="capture_chip_off">Off: this TV can show the AI live video without stutter</string>
+    <string name="about_tv">About this TV</string>
+    <string name="about_tv_help">Hardware that affects Joyride</string>
+    <string name="setup_again">Set up again</string>
+    <string name="setup_again_help">Check app access, microphone and remote</string>
+    <string name="setup_step">Step %1$d of %2$d</string>
+    <string name="tv_access_title">Turn on app access</string>
+    <string name="tv_access_help">In Accessibility, choose %1$s and turn it on.\n\nIf your TV says it\'s restricted, run this on a computer connected with adb, then try again:\nadb shell appops set %2$s ACCESS_RESTRICTED_SETTINGS allow</string>
+    <string name="mic_missing">No microphone found</string>
+    <string name="mic_missing_help">Apps can\'t use the microphone in a TV remote. Connect a USB microphone, or a webcam or headset with one, then check again.</string>
+    <string name="mic_check_again">Check again</string>
+    <string name="mic_continue_anyway">Continue without one</string>
+    <string name="mic_allow_title">Can I listen?</string>
+    <string name="mic_allow_help">I use the microphone only during a session. Let\'s check that I can hear you.</string>
+    <string name="mic_allow">Allow microphone</string>
+    <string name="mic_say">Say something</string>
+    <string name="mic_say_help">Speak from where you usually sit. I\'m using your %1$s. This check stays on your TV.</string>
+    <string name="mic_heard">I can hear you!</string>
+    <string name="mic_heard_help">Your %1$s works from here. Loud TV sound can still drown you out.</string>
+    <string name="mic_silent">I hear only silence</string>
+    <string name="mic_silent_help">Your TV may have a microphone switch, often on its bottom or back edge. Turn it on, then say something.</string>
+    <string name="button_title">Start me with your remote</string>
+    <string name="button_help">Press %1$s over any app to start a session, and again to stop. If your remote has no such button, choose another.</string>
+    <string name="button_missing_help">Your remote doesn\'t seem to have an %1$s button. Choose another one to start and stop me over any app.</string>
+    <string name="button_off_help">No button is set, so you\'ll start sessions from the Joyride app.</string>
+    <string name="button_choose">Choose another button</string>
+    <string name="chip_title">Let me see video live</string>
+    <string name="chip_help">Your TV has a capture chip that shows me video without making it stutter. Android only allows it through debugging access, which lets Joyride run any debugging command on this TV. Joyride uses it to take pictures and to start after a restart.</string>
+    <string name="chip_turn_on">Turn on</string>
+    <string name="chip_turn_off">Turn off</string>
+    <string name="chip_waiting">Waiting for your answer…</string>
+    <string name="chip_waiting_help">When the TV asks to allow USB debugging, tick “Always allow”, then choose Allow.</string>
+    <string name="chip_no_adb_title">Turn on USB debugging first</string>
+    <string name="chip_no_adb_help">1. In your TV\'s settings, open About and press the build number 7 times.\n2. In Developer options, turn on USB debugging.\n3. Come back here and turn this on.</string>
+    <string name="chip_open_settings">Open TV settings</string>
+    <string name="chip_denied_title">The TV didn\'t allow it</string>
+    <string name="chip_try_again">Try again</string>
+    <string name="chip_on_title">Live video is on</string>
+    <string name="chip_on_help">I can see video as it plays, without making it stutter. Turning this off deletes Joyride\'s debugging key.</string>
     <string name="connection_weak">Weak connection. I might not hear you.</string>
     <string name="connection_back">Connection\'s back. Please repeat anything I missed.</string>
     <string name="tile_active">Active</string>

@@ -27,7 +27,7 @@ internal class SkydiveChip(private val context: Context) : Closeable {
         private const val HEIGHT = 720
         private const val PREFERENCE = "capture_chip"
         /** Whether this TV has TCL's capture library. */
-        val supported by lazy { File("/system_ext/lib/libthal_display.so").exists() }
+        val supported by lazy { listOf("system_ext", "vendor").any { File("/$it/lib/libthal_display.so").exists() } }
         fun enabled(context: Context) = supported && SkydiveVideoPictures.prefs(context).getBoolean(PREFERENCE, false)
         private fun setEnabled(context: Context, on: Boolean) =
             SkydiveVideoPictures.prefs(context).edit().putBoolean(PREFERENCE, on).apply()
