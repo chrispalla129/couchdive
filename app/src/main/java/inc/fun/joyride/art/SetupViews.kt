@@ -86,6 +86,19 @@ internal fun Context.title(words: CharSequence) = label(words, 24, ink).apply {
     minimumHeight = lineHeight
 }
 
+/** The Back button, with the setup step in the middle. */
+internal fun Context.pageHeader(step: String, back: () -> Unit) = FrameLayout(this).apply {
+    clipChildren = false
+    addView(ImageButton(context).apply {
+        setImageResource(R.drawable.back)
+        contentDescription = "Back"
+        background = null
+        setOnClickListener { back() }
+        remoteFocus(24)
+    }, FrameLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = -dp(18) })
+    addView(label(step, 14), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+}
+
 private fun Context.pill(words: String, primary: Boolean = true, tap: () -> Unit) =
     object : Button(this) {
         override fun setPressed(pressed: Boolean) {
@@ -297,17 +310,7 @@ internal class SetupView(
         orientation = VERTICAL
         setPagePadding(top = context.dp(4))
         clipToPadding = false // The Back button sits in the padding; keep its focus ring whole.
-        addView(FrameLayout(context).apply {
-            clipChildren = false
-            addView(ImageButton(context).apply {
-                setImageResource(R.drawable.back)
-                contentDescription = "Back"
-                background = null
-                setOnClickListener { back() }
-                remoteFocus(24)
-            }, FrameLayout.LayoutParams(context.dp(48), context.dp(48)).apply { marginStart = -context.dp(18) })
-            addView(context.label(step, 14), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
-        }, MATCH_PARENT, context.dp(48))
+        addView(context.pageHeader(step, back), MATCH_PARENT, context.dp(48))
         addView(heading, MATCH_PARENT, WRAP_CONTENT)
         kind = if (access) SkyView.Scene.ACCESS else SkyView.Scene.SIGN_IN
         center = object : FrameLayout(context) {

@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
     private var micCheck: MicCheck? = null
     private var micState = SpeechMeter.State.LISTENING
     private var micDenied = false
-    private enum class ChipStep { INTRO, WAITING, NO_ADB, DENIED }
+    private enum class ChipStep { INTRO, WAITING, NO_ADB, DENIED, FAILED }
     private var chipStep = ChipStep.INTRO
     private var accessDenied = false
     private var widgetStart = false
@@ -145,8 +145,9 @@ class MainActivity : ComponentActivity() {
             Page.ACCESS -> SetupView(this, true, ::goBack, ::enableAccess, ::skip, step = step(next))
             Page.MICROPHONE -> SetupView(this, false, ::goBack, ::advance, {}, LevelView(this), step(next))
             Page.BUTTON -> SetupView(this, false, ::goBack, ::advance, {}, keyCap(SkydiveWindows.remoteKeyName(this)), step(next))
-            Page.VIDEO -> SetupView(this, true, ::goBack, ::advance, {}, step = step(next))
-            Page.SETTINGS -> SettingsView(this, ::goBack, settingsRow) { settingsRow = it }
+            Page.VIDEO -> SettingsView(this, getString(R.string.video_question), ::goBack, step = step(next))
+            Page.CHIP -> SetupView(this, true, ::goBack, ::advance, {}, step = step(Page.VIDEO))
+            Page.SETTINGS -> SettingsView(this, getString(R.string.settings), ::goBack, settingsRow) { settingsRow = it }
             Page.HOME -> HomeView(this, {
                 if (live) SkydiveForeground.active?.end() else startVoice()
             }, ::options)
@@ -169,7 +170,7 @@ class MainActivity : ComponentActivity() {
         refresh()
     }
 
-    private fun setupPages() = setupPages(tv, SkydiveChip.supported, setup.getBoolean("hardware_checked", false))
+    private fun setupPages() = setupPages(tv, setup.getBoolean("hardware_checked", false))
 
     private fun step(page: Page): String {
         val pages = setupPages()
@@ -182,7 +183,7 @@ class MainActivity : ComponentActivity() {
         returnTo?.let { return show(it) }
         if (pendingStart || setup.getBoolean("finished", false)) return finishSetup()
         val pages = setupPages()
-        val next = pages.getOrNull(pages.indexOf(page) + 1)
+        val next = pages.getOrNull(pages.indexOf(if (page == Page.CHIP) Page.VIDEO else page) + 1)
         if (next != null) return show(next)
         if (tv) setup.edit().putBoolean("hardware_checked", true).apply()
         finishSetup()
@@ -208,6 +209,10 @@ class MainActivity : ComponentActivity() {
             }
             Page.MICROPHONE, Page.BUTTON, Page.VIDEO ->
                 show(returnTo ?: setupPages().let { it[(it.indexOf(page) - 1).coerceAtLeast(0)] })
+            Page.CHIP -> {
+                chipStep = ChipStep.INTRO
+                show(Page.VIDEO)
+            }
             Page.SETTINGS -> show(Page.HOME)
             Page.WELCOME, Page.HOME -> Unit
         }
@@ -235,10 +240,10 @@ class MainActivity : ComponentActivity() {
         }
         if (page == Page.ACCESS && (accessStep != AccessStep.INTRO || pendingStart) && controlsEnabled) return advance()
         when (val view = current) {
-            is SettingsView -> view.show(settings())
+            is SettingsView -> view.show(if (page == Page.VIDEO) videoChoices() else settings())
             is SetupView -> if (page == Page.MICROPHONE) showMicrophone(view)
             else if (page == Page.BUTTON) showButton(view)
-            else if (page == Page.VIDEO) showVideo(view)
+            else if (page == Page.CHIP) showChip(view)
             else if (page == Page.SIGN_IN) {
                 val title = "I'm powered by ChatGPT"
                 val code = deviceCode
@@ -419,22 +424,52 @@ class MainActivity : ComponentActivity() {
         }, getString(R.string.next), ::advance, getString(R.string.button_choose), ::pickRemoteButton)
     }
 
-    private fun showVideo(view: SetupView) {
-        val skip = getString(if (returnTo == null) R.string.skip else R.string.not_now)
+    /** How the AI sees what's playing. The capture chip can only be picked where the TV has it. */
+    private fun videoChoices(): List<Setting> {
+        val chip = SkydiveChip.enabled(this)
+        fun row(choice: SkydiveVideoPictures.Choice, help: Int) = Setting(getString(choiceName(choice)), getString(help),
+            chosen = !chip && choice == SkydiveVideoPictures.choice(this)) {
+            // Also clears up after a chip that was allowed but didn't work.
+            if (SkydiveChip.supported) SkydiveChip.turnOff(this)
+            SkydiveVideoPictures.setChoice(this, choice)
+            advance()
+        }
+        return listOf(
+            Setting(getString(R.string.video_question_help)),
+            row(SkydiveVideoPictures.Choice.AUTOMATIC, R.string.pictures_automatic_help),
+            Setting(getString(R.string.capture_chip), getString(when {
+                chip -> R.string.capture_chip_on
+                SkydiveChip.supported -> R.string.capture_chip_help
+                else -> R.string.capture_chip_missing
+            }), chosen = chip, enabled = SkydiveChip.supported) {
+                chipStep = ChipStep.INTRO
+                show(Page.CHIP)
+            },
+            row(SkydiveVideoPictures.Choice.LIVE, R.string.pictures_live_help),
+            row(SkydiveVideoPictures.Choice.SMOOTH, R.string.pictures_still_help))
+    }
+
+    private fun choiceName(choice: SkydiveVideoPictures.Choice) = when (choice) {
+        SkydiveVideoPictures.Choice.AUTOMATIC -> R.string.pictures_automatic
+        SkydiveVideoPictures.Choice.LIVE -> R.string.pictures_live
+        SkydiveVideoPictures.Choice.SMOOTH -> R.string.pictures_still
+    }
+
+    private fun showChip(view: SetupView) {
+        val other = getString(R.string.chip_other)
         if (SkydiveChip.enabled(this)) return view.ask(getString(R.string.chip_on_title), getString(R.string.chip_on_help),
-            getString(R.string.next), ::advance, getString(R.string.chip_turn_off), {
-                SkydiveChip.turnOff(this)
-                refresh()
-            })
+            getString(R.string.next), ::advance)
         when (chipStep) {
             ChipStep.INTRO -> view.ask(getString(R.string.chip_title), getString(R.string.chip_help),
-                getString(R.string.chip_turn_on), ::turnOnChip, skip, ::advance)
+                getString(R.string.chip_turn_on), ::turnOnChip, other, ::goBack)
             ChipStep.WAITING -> view.ask(getString(R.string.chip_title), getString(R.string.chip_waiting_help),
                 getString(R.string.chip_waiting), {}, busy = true)
             ChipStep.NO_ADB -> view.ask(getString(R.string.chip_no_adb_title), getString(R.string.chip_no_adb_help),
-                getString(R.string.chip_open_settings), ::openDeveloperSettings, skip, ::advance)
+                getString(R.string.chip_open_settings), ::openDeveloperSettings, other, ::goBack)
             ChipStep.DENIED -> view.ask(getString(R.string.chip_denied_title), getString(R.string.chip_waiting_help),
-                getString(R.string.chip_try_again), ::turnOnChip, skip, ::advance)
+                getString(R.string.chip_try_again), ::turnOnChip, other, ::goBack)
+            ChipStep.FAILED -> view.ask(getString(R.string.chip_failed_title), getString(R.string.chip_failed_help),
+                getString(R.string.chip_try_again), ::turnOnChip, other, ::goBack)
         }
     }
 
@@ -444,12 +479,15 @@ class MainActivity : ComponentActivity() {
         Thread {
             val failure = SkydiveChip.turnOn(applicationContext)
             main.post {
+                // They went back to choose something else in the meantime.
+                if (chipStep != ChipStep.WAITING) return@post SkydiveChip.turnOff(applicationContext)
                 chipStep = when (failure) {
                     null -> ChipStep.INTRO
                     is ConnectException -> ChipStep.NO_ADB
+                    is SkydiveChip.NoPicture -> ChipStep.FAILED
                     else -> ChipStep.DENIED
                 }
-                if (page == Page.VIDEO || page == Page.SETTINGS) refresh()
+                if (page == Page.CHIP) refresh()
             }
         }.start()
     }
@@ -473,7 +511,6 @@ class MainActivity : ComponentActivity() {
     private fun openFromSettings(next: Page) {
         returnTo = Page.SETTINGS
         accessStep = AccessStep.INTRO
-        chipStep = ChipStep.INTRO
         show(next)
     }
 
@@ -484,12 +521,11 @@ class MainActivity : ComponentActivity() {
             add(Setting(getString(R.string.settings_microphone),
                 MicCheck.microphones(this@MainActivity).joinToString().replaceFirstChar(Char::uppercase)
                     .ifEmpty { getString(R.string.mic_missing) }) { openFromSettings(Page.MICROPHONE) })
-            add(Setting(getString(R.string.settings_button), SkydiveWindows.remoteKeyName(this@MainActivity), ::pickRemoteButton))
+            add(Setting(getString(R.string.settings_button), SkydiveWindows.remoteKeyName(this@MainActivity), action = ::pickRemoteButton))
             add(Setting(getString(R.string.settings_video)))
-            if (SkydiveChip.supported) add(Setting(getString(R.string.capture_chip), getString(
-                if (SkydiveChip.enabled(this@MainActivity)) R.string.capture_chip_on else R.string.capture_chip_off)) { openFromSettings(Page.VIDEO) })
-            add(Setting(getString(R.string.video_pictures_title), resources.getStringArray(R.array.video_pictures_choices)[
-                SkydiveVideoPictures.choice(this@MainActivity).ordinal], ::pickVideoPictures))
+            add(Setting(getString(R.string.video_pictures_title), getString(
+                if (SkydiveChip.enabled(this@MainActivity)) R.string.capture_chip
+                else choiceName(SkydiveVideoPictures.choice(this@MainActivity)))) { openFromSettings(Page.VIDEO) })
             add(Setting(getString(R.string.settings_tools)))
             val fast = SkydiveSearch.fast(this@MainActivity)
             add(Setting(getString(R.string.fast_search), getString(if (fast) R.string.fast_search_on else R.string.fast_search_off)) {
@@ -593,15 +629,6 @@ class MainActivity : ComponentActivity() {
                 }
                 true
             }.show()
-    }
-
-    private fun pickVideoPictures() {
-        dialog = AlertDialog.Builder(this).setTitle(R.string.video_pictures_title)
-            .setSingleChoiceItems(R.array.video_pictures_choices, SkydiveVideoPictures.choice(this).ordinal) { picker, which ->
-                SkydiveVideoPictures.setChoice(this, SkydiveVideoPictures.Choice.entries[which])
-                picker.dismiss()
-                refresh()
-            }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
     private fun options(anchor: View) {

@@ -14,14 +14,19 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.security.SecureRandom
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
 
 /**
  * Live pictures from the capture hardware in TCL TVs, which copies the screen without stalling a playing video.
  * Only adb's shell user may use it, so this runs kernel/tvcapture through the TV's own adb. Off until its owner turns it on.
  */
 internal class SkydiveChip(private val context: Context) : Closeable {
+    /** Joyride's key is allowed, but the hardware gave no picture. */
+    class NoPicture : IOException()
+
     companion object {
         private const val WIDTH = 1280
         private const val HEIGHT = 720
@@ -32,18 +37,30 @@ internal class SkydiveChip(private val context: Context) : Closeable {
         private fun setEnabled(context: Context, on: Boolean) =
             SkydiveVideoPictures.prefs(context).edit().putBoolean(PREFERENCE, on).apply()
 
-        /** Asks the owner to allow Joyride's adb key; blocks until they answer. Null on success, or what went wrong. */
+        /**
+         * Asks the owner to allow Joyride's adb key and takes a test picture, since having the library doesn't prove
+         * the hardware works. Blocks until then. Null on success, or what went wrong.
+         */
         fun turnOn(context: Context): Exception? = try {
             LocalAdb.withStoredKey().use { adb ->
                 adb.connect(approvalMs = 90_000, ask = true)
                 // TCL's startup manager otherwise keeps accessibility services off after a restart.
                 adb.shell("cmd appops set ${context.packageName} AUTO_START allow; cmd appops write-settings")
             }
+            if (!givesPicture(context)) throw NoPicture()
             setEnabled(context, true)
             null
         } catch (error: Exception) {
             Log.w("Joyride", "Capture chip setup failed: ${error.javaClass.simpleName}")
             error
+        }
+
+        private fun givesPicture(context: Context) = SkydiveChip(context).use { chip ->
+            val result = CompletableFuture<Boolean>()
+            chip.start()
+            // Waits its turn behind the helper's connection, or gives null if that fails.
+            chip.take { result.complete(it != null) }
+            result.get(20, TimeUnit.SECONDS)
         }
 
         fun turnOff(context: Context) {

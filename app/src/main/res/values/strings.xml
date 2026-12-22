@@ -19,18 +19,19 @@
     <string name="remote_button_help">Press the button on your remote that should start and stop Joyride. Its usual action won\'t work while Joyride Controls is on.\n\nIf nothing happens, your TV keeps that button for itself, so try another.</string>
     <string name="remote_button_off">Turn off</string>
     <string name="video_pictures_title">Pictures during video</string>
-    <!-- Same order as SkydiveVideoPictures.Choice. -->
-    <string-array name="video_pictures_choices">
-        <item>Automatic: live if this TV can do it without freezing the video</item>
-        <item>Smooth video: the AI sees a still picture, refreshed when needed</item>
-        <item>Live pictures: the video may stutter on some TVs</item>
-    </string-array>
+    <string name="video_question">How should I see your videos?</string>
+    <string name="video_question_help">For while something plays. You can change this in Settings.</string>
+    <string name="pictures_automatic">Automatic</string>
+    <string name="pictures_automatic_help">Screenshots if this TV takes them quickly enough, otherwise a still picture</string>
+    <string name="pictures_live">Screenshots</string>
+    <string name="pictures_live_help">About 3 new pictures a second. Video may stutter on some TVs</string>
+    <string name="pictures_still">Still picture</string>
+    <string name="pictures_still_help">Smooth video. I get a new picture every 30 seconds, after each action and when I need one</string>
     <string name="settings">Settings</string>
     <string name="on">On</string>
     <string name="off">Off</string>
     <string name="next">Continue</string>
     <string name="skip">Skip for now</string>
-    <string name="not_now">Not now</string>
     <string name="settings_voice">Voice and remote</string>
     <string name="settings_microphone">Microphone</string>
     <string name="settings_button">Remote button</string>
@@ -46,12 +47,13 @@
     <string name="now_playing_help">%1$s: with notification access, the AI can name what\'s playing and jump to a time. Joyride doesn\'t read your notifications.</string>
     <string name="now_playing_adb">This TV has no screen for notification access. To allow it, run this on a computer connected with adb:\n\nadb shell cmd notification allow_listener %1$s/inc.fun.joyride.skydive.MediaListener</string>
     <string name="capture_chip">Capture chip</string>
-    <string name="capture_chip_on">On: live pictures, smooth video</string>
-    <string name="capture_chip_off">Off: this TV can show the AI live video without stutter</string>
+    <string name="capture_chip_on">On. Choosing something else deletes Joyride\'s debugging key</string>
+    <string name="capture_chip_help">About 3 new pictures a second and smooth video. Needs USB debugging</string>
+    <string name="capture_chip_missing">This TV doesn\'t have one I can use</string>
     <string name="about_tv">About this TV</string>
     <string name="about_tv_help">Hardware that affects Joyride</string>
     <string name="setup_again">Set up again</string>
-    <string name="setup_again_help">Check app access, microphone and remote</string>
+    <string name="setup_again_help">Check app access, microphone, remote and video pictures</string>
     <string name="setup_step">Step %1$d of %2$d</string>
     <string name="tv_access_title">Turn on app access</string>
     <string name="tv_access_help">In Accessibility, choose %1$s and turn it on.\n\nIf your TV says it\'s restricted, run this on a computer connected with adb, then try again:\nadb shell appops set %2$s ACCESS_RESTRICTED_SETTINGS allow</string>
@@ -76,7 +78,7 @@
     <string name="chip_title">Let me see video live</string>
     <string name="chip_help">Your TV has a capture chip that shows me video without making it stutter. Android only allows it through debugging access, which lets Joyride run any debugging command on this TV. Joyride uses it to take pictures and to start after a restart.</string>
     <string name="chip_turn_on">Turn on</string>
-    <string name="chip_turn_off">Turn off</string>
+    <string name="chip_other">Choose something else</string>
     <string name="chip_waiting">Waiting for your answer…</string>
     <string name="chip_waiting_help">When the TV asks to allow USB debugging, tick “Always allow”, then choose Allow.</string>
     <string name="chip_no_adb_title">Turn on USB debugging first</string>
@@ -84,8 +86,10 @@
     <string name="chip_open_settings">Open TV settings</string>
     <string name="chip_denied_title">The TV didn\'t allow it</string>
     <string name="chip_try_again">Try again</string>
+    <string name="chip_failed_title">The capture chip didn\'t work</string>
+    <string name="chip_failed_help">I couldn\'t take a picture with it. If you didn\'t tick “Always allow”, try again. Otherwise, this TV may not support it, so choose something else.</string>
     <string name="chip_on_title">Live video is on</string>
-    <string name="chip_on_help">I can see video as it plays, without making it stutter. Turning this off deletes Joyride\'s debugging key.</string>
+    <string name="chip_on_help">I can see video as it plays, without making it stutter. Choosing something else later deletes Joyride\'s debugging key.</string>
     <string name="connection_weak">Weak connection. I might not hear you.</string>
     <string name="connection_back">Connection\'s back. Please repeat anything I missed.</string>
     <string name="tile_active">Active</string>

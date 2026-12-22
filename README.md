@@ -2,7 +2,7 @@
 
 Joywatch is a fork of [Joyride](https://github.com/fundotinc/joyride), fun.inc's experimental Android port of OpenAI's Skydive, adapted for **Android TV and Google TV**. You talk to it, and it drives your TV with the same controls as the remote: it opens apps, searches, moves through menus, plays and pauses, and changes the volume.
 
-It was built and tested on a TCL QM851G (Google TV, Android 14, 32-bit ARM). Joywatch still works on phones; the TV changes only switch on when Android reports a TV (the `leanback` feature).
+It was built and tested on a TCL QM851G (Google TV, Android 14, 32-bit ARM), and also works on an Onn 4K Pro box (Android 14, Amlogic chip). Joywatch still works on phones; the TV changes only switch on when Android reports a TV (the `leanback` feature).
 
 Like Joyride, Joywatch needs access to OpenAI's Skydive, which is currently available to **ChatGPT Pro** users in supported regions outside the EU, Switzerland and the UK. See the [OpenAI announcement](https://openai.com/index/meet-skydive/) for full eligibility criteria.
 
@@ -10,7 +10,7 @@ Like Joyride, Joywatch needs access to OpenAI's Skydive, which is currently avai
 
 ### Remote control and setup
 - **Sign in from your phone.** The TV shows a QR code and a short code (the same device-code sign-in the Codex CLI uses) instead of opening a Google or ChatGPT sign-in page, which doesn't work with a remote.
-- **Setup that fits the TV.** After sign-in, setup turns on app access, checks that the microphone can hear you from your seat (nothing is saved or sent), shows which remote button starts a session, and offers the capture chip if the TV has one Joywatch can use. Everything after sign-in can be skipped, and **••• → Set up again** repeats it.
+- **Setup that fits the TV.** After sign-in, setup turns on app access, checks that the microphone can hear you from your seat (nothing is saved or sent), shows which remote button starts a session, and lets you choose how the AI sees playing video. The capture chip can be chosen only on TVs that have it. Everything after sign-in can be skipped, and **••• → Set up again** repeats it.
 - **Settings page.** **•••** on the home page opens every option with its current value. **About this TV** lists the hardware that matters to Joywatch, which is useful for comparing TVs.
 - **No tear animation.** The opening "unwrap" gesture needs a touchscreen, so the package starts already open.
 - **D-pad navigation.** Every button can be focused and shows a focus ring, and each page starts with something selected.
@@ -18,7 +18,7 @@ Like Joyride, Joywatch needs access to OpenAI's Skydive, which is currently avai
 - **The Discord link is gone.**
 
 ### Starting sessions with a remote button
-- Press **Info** on the remote to start a session on top of whatever you're watching, and press it again to stop. The session starts without opening Joywatch, without a screen-sharing prompt and without going Home.
+- Press **Info** on the remote to start a session on top of whatever you're watching, and press it again to stop. The session starts without opening Joywatch, without a screen-sharing prompt and without going Home. Starting from Joywatch's own **Start** button goes Home first, because the AI can't use Joywatch's own screen.
 - To use a different button, choose **••• → Remote button**, then press the button you want. Navigation keys (arrows, Select, Back, Home, volume and power) can't be chosen. Buttons the TV keeps for itself, such as the mic button and most streaming-app buttons, never reach Joywatch; if nothing happens, try another one. **Turn off** disables the button.
 - The remote's mic button can't be used: the TV sends it straight to Google's assistant, and only a full voice assistant app can replace that.
 
@@ -44,17 +44,17 @@ While something plays, an ordinary screenshot can freeze the video. On the test 
 | 2 | **Screenshots:** about 3 a second | The TV answers a screenshot within 50 ms during video |
 | 3 | **Still picture:** the last picture is resent, with a new one every 30 seconds, after each action and when the AI asks | Everything else |
 
-**••• → Pictures during video** chooses between 2 and 3: *Automatic* measures the TV, *Smooth* always uses 3, and *Live* always uses 2. If video stutters during a session, choose *Smooth*. The capture chip is used first whenever it's on.
+Setup asks which one to use, and **••• → Pictures during video** changes it later. *Capture chip* uses 1, *Screenshots* always uses 2, *Still picture* always uses 3, and *Automatic* (the default) measures the TV and picks 2 or 3. If video stutters during a session, choose *Still picture*. When the capture chip can't be used, for example for copy-protected video, Joywatch falls back to the last other choice you made.
 
-**••• → Capture chip** appears only on TVs with TCL's capture library (`libthal_display.so` in `/system_ext/lib` or `/vendor/lib`). Only Android's debugging user may use that hardware, so:
+*Capture chip* is greyed out unless the TV has TCL's capture library (`libthal_display.so` in `/system_ext/lib` or `/vendor/lib`). Having the library doesn't prove the chip works, so Joywatch takes a test picture before turning it on. Only Android's debugging user may use that hardware, so:
 1. Turn on USB debugging in the TV's Developer options. The TV must also accept debugging on network port 5555, as the test TV does, even after a restart.
-2. Turn on **Capture chip**, and when the TV asks, tick "Always allow" and choose **Allow**.
+2. Choose **Capture chip**, then **Turn on**, and when the TV asks, tick "Always allow" and choose **Allow**.
 
-This gives Joywatch's own key debugging access to the TV, which is powerful: it can run any adb command. Joywatch uses it to take pictures with a small helper ([`kernel/tvcapture`](kernel/tvcapture/tvcapture.c)) and to let itself start after a restart. Turning the option off deletes the key. To also remove it from the TV's list, choose **Revoke USB debugging authorisations** in Developer options; that removes your computers too.
+This gives Joywatch's own key debugging access to the TV, which is powerful: it can run any adb command. Joywatch uses it to take pictures with a small helper ([`kernel/tvcapture`](kernel/tvcapture/tvcapture.c)) and to let itself start after a restart. Choosing another option deletes the key. To also remove it from the TV's list, choose **Revoke USB debugging authorisations** in Developer options; that removes your computers too.
 
-**Other TVs.** Only the TCL QM851G has been tested. The library is TCL's, but the hardware service under it is MediaTek's, so TVs from other brands with a MediaTek chip may have it too. [SharpCapture](https://github.com/08Robfin/SharpCapture) uses MediaTek's capture on a Sharp Google TV, also through adb and without root, but with a different program. Joywatch would need its own support for each such TV; until then they use 2 or 3. If **About this TV** says a TV has MediaTek's capture hardware that Joywatch can't use yet, it's a good candidate.
+**Other TVs.** The capture chip has only been tested on the TCL QM851G. The Onn 4K Pro has none; its screenshots took 42–90 ms during video, so *Automatic* mostly used the still picture there. The library is TCL's, but the hardware service under it is MediaTek's, so TVs from other brands with a MediaTek chip may have it too. [SharpCapture](https://github.com/08Robfin/SharpCapture) uses MediaTek's capture on a Sharp Google TV, also through adb and without root, but with a different program. Joywatch would need its own support for each such TV; until then they use 2 or 3. If **About this TV** says a TV has MediaTek's capture hardware that Joywatch can't use yet, it's a good candidate.
 
-The capture chip may not work on other TCL TVs, and 2 hasn't been tried on a TV that is fast enough for it. `adb logcat -s Joyride` shows which one is in use, on lines starting with `Pictures:`.
+The capture chip may not work on other TCL TVs, and 2 hasn't been tried on a TV that is reliably fast enough for it. `adb logcat -s Joyride` shows which one is in use, on lines starting with `Pictures:`.
 
 Joywatch also shows a still pointer instead of an animated one, and turns off WebRTC's echo canceller, which had nothing to cancel because Joywatch never plays audio.
 
@@ -68,8 +68,8 @@ Voice and pictures share one connection to OpenAI. In one test session it collap
   ```
   It never contains audio, what you said or the AI's replies, but it does include web searches, names of apps the AI opened and keys it pressed. It stays on the TV, and older lines are dropped at about 256 KB (one previous file is kept).
 
-### Encoder fallback
-Some TVs expose no hardware H.264 encoder to apps (the test TV's MediaTek chip registers only decoders), which made sessions fail with "H.264 failed". Joywatch falls back to Android's software encoder.
+### Video encoder
+On TVs, Joywatch always encodes its pictures with Android's software H.264 encoder. The TCL's MediaTek chip offers apps no hardware encoder. The Onn 4K Pro's Amlogic chip has one, but it labels its video plain Baseline instead of the Constrained Baseline that WebRTC offers, and the AI never answered in a session that used it. At 3 pictures a second the software encoder keeps up easily (about 0.1 s each on the Onn).
 
 ## Install
 
@@ -103,6 +103,7 @@ TCL's startup manager (`TclAppBoot`) blocks apps from waking up in the backgroun
 - Avoid `adb shell uiautomator dump` and force-stopping apps that have accessibility services (including launchers like Projectivy). Both disconnect the services, and the startup manager may stop them from reconnecting.
 
 ## Known limitations
+- On the Onn 4K Pro (Amlogic), most video is black in screenshots even when it isn't copy-protected, because the chip keeps the decoded picture to itself. In a test there, H.264 at 1080p was visible, while VP9 and AV1 were black at every size. In SmartTube, either turn on **Settings → Player → Developer options → Codec selection: prefer avc over vp9** (1080p at most), or **Ambilight/Aspect ratio/Video scale/Screenshots fix** with videos at 1440p or lower. With the fix, apps draw video at 1080p on this box anyway, and a bare test player showed 57–59 of 60 frames a second at 1080p and 1440p but only 41 at 4K.
 - Copy-protected video (Netflix, for example) shows up black in screenshots, and the capture chip refuses it, so the AI can't see it.
 - Joywatch can't tell when the AI is thinking, because OpenAI's service sends no signal for it.
 - The AI sees about 3 pictures a second at best, so its picture can be up to a third of a second old after each action. With *Still picture* it can be up to 30 seconds old while a video plays, unless the AI asks for a new one.

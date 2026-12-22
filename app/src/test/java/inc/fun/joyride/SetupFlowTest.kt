@@ -7,10 +7,9 @@ import org.junit.Test
 class SetupFlowTest {
     @Test fun setupOnlyAsksWhatThisDeviceNeeds() {
         val phone = listOf(Page.SIGN_IN, Page.ACCESS)
-        assertEquals(phone, setupPages(tv = false, chip = false, checked = false))
-        assertEquals(phone + Page.MICROPHONE + Page.BUTTON, setupPages(tv = true, chip = false, checked = false))
-        assertEquals(phone + Page.MICROPHONE + Page.BUTTON + Page.VIDEO, setupPages(tv = true, chip = true, checked = false))
-        assertEquals("a new sign-in doesn't repeat the hardware checks", phone, setupPages(tv = true, chip = true, checked = true))
+        assertEquals(phone, setupPages(tv = false, checked = false))
+        assertEquals(phone + Page.MICROPHONE + Page.BUTTON + Page.VIDEO, setupPages(tv = true, checked = false))
+        assertEquals("a new sign-in doesn't repeat the hardware checks", phone, setupPages(tv = true, checked = true))
     }
 
     @Test fun hearsSpeechButNotSteadyNoiseOrAClick() {

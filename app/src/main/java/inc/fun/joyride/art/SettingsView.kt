@@ -13,11 +13,12 @@ import android.widget.*
 import inc.`fun`.joyride.R
 
 /** One row, or a section heading when it has no action. */
-internal class Setting(val title: String, val value: String = "", val action: (() -> Unit)? = null)
+internal class Setting(val title: String, val value: String = "", val chosen: Boolean = false,
+                       val enabled: Boolean = true, val action: (() -> Unit)? = null)
 
-/** Starts on the row [selected], if any, and reports each row opened so a page can return to it. */
-internal class SettingsView(context: Context, back: () -> Unit, private val selected: Int,
-                            private val opened: (Int) -> Unit) : LinearLayout(context) {
+/** A list of rows. Starts on the row [selected], or else the chosen one, and reports each row opened so a page can return to it. */
+internal class SettingsView(context: Context, title: String, back: () -> Unit, private val selected: Int = -1,
+                            step: String = "", private val opened: (Int) -> Unit = {}) : LinearLayout(context) {
     private val rows = LinearLayout(context).apply { orientation = VERTICAL }
     private var shown = emptyList<Setting>()
 
@@ -25,14 +26,8 @@ internal class SettingsView(context: Context, back: () -> Unit, private val sele
         orientation = VERTICAL
         setPagePadding(top = context.dp(4))
         clipToPadding = false
-        addView(ImageButton(context).apply {
-            setImageResource(R.drawable.back)
-            contentDescription = "Back"
-            background = null
-            setOnClickListener { back() }
-            remoteFocus(24)
-        }, LayoutParams(context.dp(48), context.dp(48)).apply { marginStart = -context.dp(18) })
-        addView(context.title(context.getString(R.string.settings)).apply { gravity = Gravity.START }, MATCH_PARENT, WRAP_CONTENT)
+        addView(context.pageHeader(step, back), MATCH_PARENT, context.dp(48))
+        addView(context.title(title).apply { gravity = Gravity.START }, MATCH_PARENT, WRAP_CONTENT)
         addView(rows, MATCH_PARENT, WRAP_CONTENT)
     }
 
@@ -53,7 +48,8 @@ internal class SettingsView(context: Context, back: () -> Unit, private val sele
                 setting.action.invoke()
             }
         }
-        if (!same) rows.getChildAt(if (selected >= 0) selected else settings.indexOfFirst { it.action != null })?.isFocusedByDefault = true
+        val first = listOf(selected, settings.indexOfFirst { it.chosen }, settings.indexOfFirst { it.action != null }).first { it >= 0 }
+        if (!same) rows.getChildAt(first)?.isFocusedByDefault = true
     }
 
     private fun row(setting: Setting) = LinearLayout(context).apply {
@@ -74,7 +70,10 @@ internal class SettingsView(context: Context, back: () -> Unit, private val sele
         background = RippleDrawable(ColorStateList.valueOf(0x33ffffff), shape, null)
         filterTouchesWhenObscured = true
         remoteFocus(16)
-        addView(context.label(setting.title, 17, ink).apply { gravity = Gravity.START })
+        isSelected = setting.chosen
+        isEnabled = setting.enabled
+        if (!setting.enabled) alpha = .45f
+        addView(context.label(setting.title + if (setting.chosen) " ✓" else "", 17, ink).apply { gravity = Gravity.START })
         addView(context.label("", 14).apply {
             gravity = Gravity.START
             setPadding(0, context.dp(3), 0, 0)

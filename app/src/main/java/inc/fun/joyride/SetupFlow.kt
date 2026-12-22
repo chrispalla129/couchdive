@@ -6,16 +6,17 @@ import inc.`fun`.joyride.skydive.SkydiveChip
 import inc.`fun`.joyride.skydive.SkydiveVideoPictures
 import java.io.File
 
-internal enum class Page { WELCOME, SIGN_IN, ACCESS, MICROPHONE, BUTTON, VIDEO, HOME, SETTINGS }
+internal enum class Page { WELCOME, SIGN_IN, ACCESS, MICROPHONE, BUTTON, VIDEO, CHIP, HOME, SETTINGS }
 
-/** Setup's pages in order. TVs differ in hardware, so theirs ends with checks that only need doing once. */
-internal fun setupPages(tv: Boolean, chip: Boolean, checked: Boolean) = buildList {
+/** Setup's pages in order. TVs differ in hardware, so theirs ends with checks that only need doing once.
+ * CHIP isn't a step of its own: it opens from VIDEO. */
+internal fun setupPages(tv: Boolean, checked: Boolean) = buildList {
     add(Page.SIGN_IN)
     add(Page.ACCESS)
     if (tv && !checked) {
         add(Page.MICROPHONE)
         add(Page.BUTTON)
-        if (chip) add(Page.VIDEO)
+        add(Page.VIDEO)
     }
 }
 
