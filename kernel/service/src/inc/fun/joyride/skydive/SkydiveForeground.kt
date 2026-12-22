@@ -92,8 +92,8 @@ class SkydiveForeground : android.app.Service() {
             gesture = SkydiveGesture(ax, screen, controls!!, timing.getJSONObject("input").getLong("skydiveHoldMs"))
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)
-            // On a TV, start over whatever is playing rather than going Home.
-            if (!tv) check(ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
+            // On a TV, start over whatever is playing. But the AI can't use Joyride's own screen, so leave that one.
+            if (!tv || MainActivity.inFront) check(ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
             peer = SkydivePeer(this, task, projection, captureSize()).also { it.start() }
             main.postDelayed(deadline, handshake.toLong())
             main.postDelayed({ end(getString(R.string.pill_timeout), timedOut = true) },

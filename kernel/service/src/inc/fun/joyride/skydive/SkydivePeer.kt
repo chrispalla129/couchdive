@@ -152,7 +152,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                             .put("input_window", epoch).put("frame_id", stamp).put("input_video_capture_ntp_ms", stamp)
                             .put("width", w).put("height", h))
                     }
-                }, { finish("Video encoding failed") })
+                }, { finish("Video encoding failed") }, software = screenshots)
                 stage = "H.264"
                 check(encoder.supportedCodecs.isNotEmpty())
                 fps = if (screenshots) 3 else encoder.maxFps

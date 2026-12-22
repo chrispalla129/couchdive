@@ -728,6 +728,7 @@ class MainActivity : ComponentActivity() {
         private const val SCREEN = 2
         private const val MICROPHONE_CHECK = 3
         private val visible = MutableStateFlow<MainActivity?>(null)
+        internal val inFront get() = visible.value != null
         private val loginScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("ChatGPT sign-in"))
 
         private var signing = false

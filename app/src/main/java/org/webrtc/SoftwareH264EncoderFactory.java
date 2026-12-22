@@ -26,7 +26,7 @@ public final class SoftwareH264EncoderFactory implements VideoEncoderFactory {
     public static SoftwareH264EncoderFactory find(EglBase.Context context) {
         if (!(context instanceof EglBase14.Context)) return null;
         for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
-            if (!info.isEncoder() || !Arrays.asList(info.getSupportedTypes()).contains("video/avc")) continue;
+            if (!info.isEncoder() || !info.isSoftwareOnly() || !Arrays.asList(info.getSupportedTypes()).contains("video/avc")) continue;
             int[] colors = info.getCapabilitiesForType("video/avc").colorFormats;
             boolean surface = false, nv12 = false;
             for (int c : colors) { surface |= c == SURFACE; nv12 |= c == NV12; }

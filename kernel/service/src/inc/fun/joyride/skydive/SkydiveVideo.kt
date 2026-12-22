@@ -63,7 +63,7 @@ internal class PictureClock(
 
 internal class SkydiveVideo(context: EglBase.Context,
     val generation: () -> Long, val frame: (Long, Long, Int, Int) -> Unit,
-    val failed: () -> Unit) : VideoEncoderFactory {
+    val failed: () -> Unit, software: Boolean = false) : VideoEncoderFactory {
     companion object {
         const val MAX_FPS = 30
         const val SOFTWARE_FPS = 10
@@ -94,12 +94,14 @@ internal class SkydiveVideo(context: EglBase.Context,
         }
     }
 
-    // Some TVs expose no hardware H.264 encoder to apps; fall back to Android's software one.
-    private val factory: VideoEncoderFactory = HardwareVideoEncoderFactory(context, false, false)
-        .takeIf { hw -> hw.supportedCodecs.any { it.name == "H264" } }
+    // TVs ask for Android's software encoder: at 3 pictures a second it's fast enough, and unlike some TV chips' own
+    // it always sends the Constrained Baseline video the AI service was offered. Others only fall back to it.
+    private val factory: VideoEncoderFactory = (if (software) SoftwareH264EncoderFactory.find(context) else null)
+        ?: HardwareVideoEncoderFactory(context, false, false).takeIf { hw -> hw.supportedCodecs.any { it.name == "H264" } }
         ?: SoftwareH264EncoderFactory.find(context)
         ?: HardwareVideoEncoderFactory(context, false, false)
 
+    init { android.util.Log.i("Joyride", "Encoder: ${if (factory is SoftwareH264EncoderFactory) "software" else "hardware"}") }
     // Software encoding at 30 fps takes over a CPU core on a TV and makes playing video stutter.
     val maxFps = if (factory is SoftwareH264EncoderFactory) SOFTWARE_FPS else MAX_FPS
     // Preserve the clock across encoder recreation on the same connection.
