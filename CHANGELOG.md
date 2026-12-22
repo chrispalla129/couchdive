@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+The first release of Couchdive, a fork of [Joyride](https://github.com/fundotinc/joyride) for Android TV and Google TV.
+
+- Control the TV by voice, with the TV's microphone or an Android phone running Ripcord.
+- Set up with the remote, and sign in with your phone.
+- Works on Android 11 and later, on 32-bit and 64-bit ARM.
+- Couchdive needs a ChatGPT account with access to Skydive, currently ChatGPT Pro.
+
 ## 0.1.27
 
 - Install the same APK on 32-bit and 64-bit ARM phones running Android 13 or later.

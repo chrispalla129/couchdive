@@ -1,0 +1,65 @@
+# Pushing a version tag (v0.2.0) builds and publishes a release.
+# Running it by hand only builds the APKs, to download from the run's page.
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install Android 37
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+      - name: Load the signing key
+        env:
+          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+          RELEASE_PASSWORD: ${{ secrets.RELEASE_PASSWORD }}
+        run: |
+          umask 077
+          export RELEASE_KEY_DIR="$RUNNER_TEMP/key"
+          echo "RELEASE_KEY_DIR=$RELEASE_KEY_DIR" >> "$GITHUB_ENV"
+          if [ -n "$RELEASE_KEY" ]; then
+            mkdir "$RELEASE_KEY_DIR"
+            echo "$RELEASE_KEY" | base64 -d > "$RELEASE_KEY_DIR/release.p12"
+            echo "$RELEASE_PASSWORD" > "$RELEASE_KEY_DIR/password"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "::error::No signing key. Run scripts/make-release-key.sh --github first."
+            exit 1
+          else
+            echo "::warning::No signing key, so this test build uses a throwaway one. Don't share it."
+            scripts/make-release-key.sh
+          fi
+      - run: scripts/release.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+      - run: sha256sum -c SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" ./*.apk SHA256SUMS --verify-tag --title "Couchdive ${GITHUB_REF_NAME#v}" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

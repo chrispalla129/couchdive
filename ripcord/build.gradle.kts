@@ -6,23 +6,24 @@ android {
     compileSdk = 37
     dependenciesInfo { includeInApk = false }
     defaultConfig {
-        applicationId = "inc.fun.ripcord"
+        applicationId = "io.github.chrispalla129.ripcord"
         minSdk = 30
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        // 1.2.3 becomes 10203.
+        versionName = providers.gradleProperty("appVersion").get()
+        versionCode = versionName!!.split(".").fold(0) { code, part -> code * 100 + part.toInt() }
     }
     sourceSets.named("main") { kotlin.directories.add("../kernel/phone/src") }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    val releaseStore = providers.environmentVariable("SKYDROID_STORE").orNull
+    val releaseStore = providers.environmentVariable("RELEASE_STORE").orNull
     if (releaseStore != null) {
-        signingConfigs.create("prototype") {
+        signingConfigs.create("release") {
             storeFile = file(releaseStore)
-            storePassword = providers.environmentVariable("SKYDROID_PASSWORD").get()
-            keyAlias = "skydroid"
+            storePassword = providers.environmentVariable("RELEASE_PASSWORD").get()
+            keyAlias = "couchdive"
             keyPassword = storePassword
         }
     }
@@ -32,7 +33,7 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             // Phones refuse an unsigned app, so without a release key this uses the debug one.
-            signingConfig = signingConfigs.getByName(if (releaseStore != null) "prototype" else "debug")
+            signingConfig = signingConfigs.getByName(if (releaseStore != null) "release" else "debug")
         }
     }
 }

@@ -6,7 +6,13 @@ abstract class BundleRipcord : DefaultTask() {
     @get:OutputDirectory abstract val assets: DirectoryProperty
     @TaskAction fun copy() { apk.get().asFile.copyTo(assets.file("ripcord.apk").get().asFile, overwrite = true) }
 }
+
+val abis = listOf("arm64-v8a", "armeabi-v7a")
+val splitAbis = providers.gradleProperty("splitAbis").isPresent // Also builds one smaller APK per processor type.
+
 androidComponents.onVariants { variant ->
+    // Development builds keep Joyride's old ID, so they install over earlier ones without losing the sign-in.
+    if (variant.buildType != "release") variant.applicationId.set("inc.fun.joyride.debug")
     val bundle = tasks.register<BundleRipcord>("bundle${variant.name.replaceFirstChar(Char::uppercase)}Ripcord") {
         dependsOn(":ripcord:assembleRelease")
         apk.set(rootProject.layout.projectDirectory.file("ripcord/build/outputs/apk/release/ripcord-release.apk"))
@@ -21,15 +27,23 @@ android {
     dependenciesInfo { includeInApk = false }
     // Package native libraries unchanged so builds match with or without the NDK.
     packaging.jniLibs.keepDebugSymbols += "**/*.so"
+    if (splitAbis) packaging.jniLibs.excludes += "lib/x86*/**" // The universal APK would include them.
     defaultConfig {
-        applicationId = "inc.fun.joyride"
+        applicationId = "io.github.chrispalla129.couchdive"
         minSdk = 30
         targetSdk = 37
-        versionCode = 31
-        versionName = "0.2.0"
+        // 1.2.3 becomes 10203.
+        versionName = providers.gradleProperty("appVersion").get()
+        versionCode = versionName!!.split(".").fold(0) { code, part -> code * 100 + part.toInt() }
         // -Pemulator=x86 also runs on Android TV emulators.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") + listOfNotNull(providers.gradleProperty("emulator").orNull) }
+        if (!splitAbis) ndk { abiFilters += abis + listOfNotNull(providers.gradleProperty("emulator").orNull) }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    splits.abi {
+        isEnable = splitAbis
+        reset()
+        include(*abis.toTypedArray())
+        isUniversalApk = true
     }
     sourceSets.named("main") {
         java.directories.add("../kernel/service/src")
@@ -42,12 +56,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    val releaseStore = providers.environmentVariable("SKYDROID_STORE").orNull
+    val releaseStore = providers.environmentVariable("RELEASE_STORE").orNull
     if (releaseStore != null) {
-        signingConfigs.create("prototype") {
+        signingConfigs.create("release") {
             storeFile = file(releaseStore)
-            storePassword = providers.environmentVariable("SKYDROID_PASSWORD").get()
-            keyAlias = "skydroid"
+            storePassword = providers.environmentVariable("RELEASE_PASSWORD").get()
+            keyAlias = "couchdive"
             keyPassword = storePassword
         }
     }
@@ -56,13 +70,11 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (releaseStore != null) signingConfig = signingConfigs.getByName("prototype")
+            if (releaseStore != null) signingConfig = signingConfigs.getByName("release")
         }
-        debug { applicationIdSuffix = ".debug" }
         // Optimized like release, but installs over the debug app (same ID and key) and keeps its sign-in.
         create("tv") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".debug"
             signingConfig = signingConfigs.getByName("debug")
         }
     }

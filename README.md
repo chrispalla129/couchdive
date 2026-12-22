@@ -36,7 +36,7 @@ From then on, open Ripcord and tap **Start** to talk. It keeps listening with th
 - **Same network.** The phone and the TV must be on the same home network. A VPN on either one, or guest Wi-Fi, can keep them apart.
 - **Short dropouts are fine.** The phone reconnects by itself for about 10 seconds, and finds the TV again if its address changed. After that the session ends.
 - **Privacy.** Sound goes straight from the phone to the TV, encrypted, and then to OpenAI like the TV's own microphone. Code 2 holds the key that lets a phone in, so anyone who scans it can start sessions on this TV. **Forget phones** changes the key and shuts out every phone paired before.
-- **The download isn't encrypted.** The TV only offers it while the codes are on screen, but someone already on your network could swap the file. On a network you don't trust, install `ripcord/build/outputs/apk/release/ripcord-release.apk` with `adb` instead.
+- **The download isn't encrypted.** The TV only offers it while the codes are on screen, but someone already on your network could swap the file. On a network you don't trust, install **Ripcord.apk** from the [latest release](https://github.com/chrispalla129/couchdive/releases/latest) instead. Use the one from the same place as your Couchdive: Android won't install a copy signed with a different key over it.
 
 ### Android 11 and 12
 Android 13 added the remote buttons Couchdive presses, so on Android 11 and 12 it presses them through Android's debugging connection instead. Setup explains this and asks once: turn on USB debugging in the TV's Developer options, then choose **Allow** on the TV. This gives Couchdive's own key the same powerful access as the capture chip does (below). The TV must also accept debugging on network port 5555; if it doesn't, run `adb tcpip 5555` from a computer, again after each restart.
@@ -49,7 +49,7 @@ Without it, Couchdive can't control apps that draw their own screens, such as Yo
 - **Waits for the screen to settle.** After each batch of actions, Couchdive reports back only once a picture taken at least 0.4 s after the last action has arrived (up to 1.5 s), so the AI doesn't act on a screen that hasn't caught up.
 - **The AI is told it's on a TV.** OpenAI's service only offers a macOS profile, so at the start of each session Couchdive sends a short note explaining the remote controls and listing your installed apps.
 - **TV tools.** TV sessions declare their own function tools to Skydive (`session.tools`), which the app answers: `tv_open_app` opens an installed app by name, `tv_volume` changes the volume (Android forwards it to an HDMI soundbar), `tv_media` plays, pauses or skips, `tv_app_search` opens an app's own search results without its letter grid (SmartTube through a YouTube search link; other apps through their search screen, where they have one), and `tv_read_screen` returns the app's readable text with the highlighted item marked (password fields are left out). Play and pause each do only one thing, so the AI can't fight a pause you made with the remote, and it's told to leave alone anything it didn't do.
-- **What's playing.** `tv_media` can also say what's playing and where it is, jump to a time, and skip by seconds, in apps that report it to Android. Allow it under **⚙ → What's playing**. If your TV has no screen for that, run `adb shell cmd notification allow_listener inc.fun.joyride.debug/inc.fun.joyride.skydive.MediaListener`.
+- **What's playing.** `tv_media` can also say what's playing and where it is, jump to a time, and skip by seconds, in apps that report it to Android. Allow it under **⚙ → What's playing**. If your TV has no screen for that, run `adb shell cmd notification allow_listener io.github.chrispalla129.couchdive/inc.fun.joyride.skydive.MediaListener`.
 - **Web search without the browser.** `web_search` searches OpenAI's cached copy of the web, which is quicker but can be out of date; `live_web_search` reads pages live, for news, scores, weather and schedules. Both go through the Codex endpoint on your ChatGPT sign-in with Codex's fast model, return a short text answer the AI repeats in its bubble, and count against your ChatGPT usage. "Searching the web..." shows while one runs; searches take about 4–5 seconds. **⚙ → Fast web search** asks for priority processing, which is faster but uses up your usage faster. Off by default.
 - **Your remote wins.** A press on the real remote during a session cancels the AI's queued actions. (The protocol's `computer.input.nack` would also tell the AI, but the service rejects it from this client.)
 - **Spotlight still works.** Cmd+Space, then an app's name, opens that app with nothing shown on screen. It also takes `volume up 3`, `volume down 2`, `mute`, `unmute`, `play` and `pause`, in case the AI skips the tools.
@@ -85,7 +85,7 @@ Voice and pictures share one connection to OpenAI. In one test session it collap
 - **says so on screen:** "Weak connection. I might not hear you." appears when the connection drops below 100 kbps or loses at least 10% of your voice for 2 seconds, and another message appears once it has been good for 5 seconds;
 - **keeps a log** of the connection, microphone loudness and what kind of thing the AI sent, because a TV can overwrite its own log within minutes. To read it:
   ```sh
-  adb shell cat /sdcard/Android/data/inc.fun.joyride.debug/files/couchdive.log
+  adb shell cat /sdcard/Android/data/io.github.chrispalla129.couchdive/files/couchdive.log
   ```
   It never contains audio, what you said or the AI's replies, but it does include web searches, names of apps the AI opened and keys it pressed. It stays on the TV, and older lines are dropped at about 256 KB (one previous file is kept).
 
@@ -94,20 +94,16 @@ On TVs, Couchdive always encodes its pictures with Android's software H.264 enco
 
 ## Install
 
-There are no prebuilt releases yet; build it yourself.
-
-1. Install JDK 21, Android SDK 37 and Build Tools 37.0.0, set `JAVA_HOME` and `ANDROID_HOME`, and enable network debugging on the TV.
-2. Build the optimized TV version and install it:
+1. Download **Couchdive.apk** from the [latest release](https://github.com/chrispalla129/couchdive/releases/latest). It works on every supported TV; the release page explains the smaller versions.
+2. Enable network debugging on the TV, then install it from a computer:
    ```sh
-   ./gradlew assembleTv
    adb connect <tv-ip>:5555
-   adb install -r app/build/outputs/apk/tv/app-tv.apk
+   adb install -r Couchdive.apk
    ```
-   The `tv` build is minified and not debuggable, which makes it noticeably faster on TV hardware. It uses the debug signing key and the package name `inc.fun.joyride.debug` (still Joyride's, because changing it would lose existing sign-ins and permissions), so it installs over a debug build without losing your sign-in.
 3. Open **Couchdive** from the TV's app list and sign in with your phone.
 4. Follow the setup steps. The first turns on **Couchdive Controls** in the TV's Accessibility settings. Android blocks this for apps installed outside the Play Store, and Google TV may not show the usual "Allow restricted settings" option. If so, allow it over adb first:
    ```sh
-   adb shell appops set inc.fun.joyride.debug ACCESS_RESTRICTED_SETTINGS allow
+   adb shell appops set io.github.chrispalla129.couchdive ACCESS_RESTRICTED_SETTINGS allow
    ```
 5. Press **Start**, or the Info button, and start talking.
 
@@ -118,7 +114,7 @@ During a session, Couchdive shares screenshots and microphone audio with OpenAI.
 TCL's startup manager (`TclAppBoot`) blocks apps from waking up in the background. Two consequences:
 - Accessibility services, including Couchdive Controls and launchers like Projectivy, can stay off after a restart even though Settings shows them on. Turning on **Capture chip** fixes this for Couchdive. For any other app, or without the capture chip, run this once with the app's package name:
   ```sh
-  adb shell "cmd appops set inc.fun.joyride.debug AUTO_START allow; cmd appops write-settings"
+  adb shell "cmd appops set io.github.chrispalla129.couchdive AUTO_START allow; cmd appops write-settings"
   ```
   Some older TCL firmware calls it `APP_AUTO_START`.
 - Avoid `adb shell uiautomator dump` and force-stopping apps that have accessibility services (including launchers like Projectivy). Both disconnect the services, and the startup manager may stop them from reconnecting.
@@ -131,6 +127,8 @@ TCL's startup manager (`TclAppBoot`) blocks apps from waking up in the backgroun
 
 ## Develop
 
+You need JDK 21, Android SDK 37 and Build Tools 37.0.0, with `JAVA_HOME` and `ANDROID_HOME` set. Work happens on the `tv` branch; `main` holds what's released.
+
 ```sh
 ./gradlew assembleDebug testDebugUnitTest   # debug build and unit tests
 node --test tests/*.test.mjs                 # protocol tests
@@ -138,6 +136,19 @@ node --test tests/*.test.mjs                 # protocol tests
 ./gradlew :ripcord:assembleRelease          # only the phone app
 scripts/build-tvcapture.sh                   # rebuilds the capture helper; needs clang, not the NDK
 ```
+
+To try a build on a TV, run `adb install -r app/build/outputs/apk/tv/app-tv.apk`. The `tv` build is minified and not debuggable, which makes it noticeably faster on TV hardware. Development builds use the debug signing key and the app ID `inc.fun.joyride.debug` (Joyride's, because changing it would lose existing sign-ins and permissions), so they install next to a release instead of over it. Use that ID in the commands above for a development build.
+
+## Release
+
+GitHub builds, tests, signs and publishes a release for every version tag:
+
+1. Set `appVersion` in `gradle.properties`, add a matching section to `CHANGELOG.md`, and merge `tv` into `main`.
+2. Tag it: `git tag v0.2.0 main`, then push the tag.
+
+To only build the APKs, run the **Release** workflow by hand from the Actions tab, or `scripts/release.sh` on a computer with the key.
+
+Releases need one signing key, created once with `scripts/make-release-key.sh --github`. Back it up: without it, updates can't install over existing copies.
 
 The debug build can be profiled with `simpleperf`; the `tv` build can't.
 
