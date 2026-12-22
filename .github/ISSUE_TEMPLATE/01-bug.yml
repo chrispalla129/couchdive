@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Couchdive requires Android 11 or later. Check the [latest release](https://github.com/chrispalla129/joywatch/releases/latest) and [existing issues](https://github.com/chrispalla129/joywatch/issues) first.
+        Couchdive requires Android 11 or later. Check the [latest release](https://github.com/chrispalla129/couchdive/releases/latest) and [existing issues](https://github.com/chrispalla129/couchdive/issues) first.
   - type: input
     id: phone
     attributes:
