@@ -18,7 +18,7 @@ import java.security.Signature
 import java.security.interfaces.RSAPublicKey
 import java.util.Base64
 
-/** Runs a shell command through this device's own adb, once its owner allows Joyride's key on screen. */
+/** Runs a shell command through this device's own adb, once its owner allows Couchdive's key on screen. */
 internal class LocalAdb(
     private val key: RSAPublicKey,
     private val port: Int = 5555,
@@ -41,7 +41,7 @@ internal class LocalAdb(
                 message.command == CNXN -> return
                 message.command != AUTH || message.arg0 != 1 -> throw IOException("Unexpected adb reply")
                 // A new token after a signature means the key is not allowed yet, so ask for it.
-                signed && !ask -> throw IOException("This TV hasn't allowed Joyride's adb key")
+                signed && !ask -> throw IOException("This TV hasn't allowed Couchdive's adb key")
                 signed -> send(AUTH, 3, 0, (encode(key) + " joyride\u0000").toByteArray())
                 else -> { signed = true; send(AUTH, 2, 0, sign(SHA1_INFO + message.data)) }
             }
@@ -59,6 +59,31 @@ internal class LocalAdb(
                 CLSE -> { send(CLSE, 1, message.arg0); return output.toString().trim() }
             }
         }
+    }
+
+    private var program = 0
+
+    /** Leaves [command] running for [ask]. The connection can't do anything else after this. */
+    fun start(command: String) {
+        send(OPEN, 1, 0, "exec:$command\u0000".toByteArray())
+        val message = read()
+        if (message.command != OKAY) throw IOException("The TV didn't start it")
+        program = message.arg0
+    }
+
+    /** Sends the started command a line and returns the line it answers with. */
+    fun ask(line: String, timeoutMs: Int = 10_000): String {
+        socket.soTimeout = timeoutMs
+        send(WRTE, 1, program, "$line\n".toByteArray())
+        val answer = StringBuilder()
+        while ('\n' !in answer) {
+            val message = read()
+            when (message.command) {
+                WRTE -> { answer.append(String(message.data)); send(OKAY, 1, message.arg0) }
+                CLSE -> throw IOException("It stopped: ${answer.trim()}")
+            }
+        }
+        return answer.toString().trim()
     }
 
     override fun close() = socket.close()

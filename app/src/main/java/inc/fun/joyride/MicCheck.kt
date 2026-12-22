@@ -71,10 +71,10 @@ internal class MicCheck(private val update: (SpeechMeter.State, Float) -> Unit) 
                 main.post { if (running) update(state, level) }
             }
         } catch (error: Exception) {
-            android.util.Log.w("Joyride", "Microphone check failed: ${error.javaClass.simpleName}")
+            android.util.Log.w("Couchdive", "Microphone check failed: ${error.javaClass.simpleName}")
         } finally { record?.release() }
         if (running) main.post { if (running) update(SpeechMeter.State.SILENT, 0f) }
-    }, "Joyride-mic-check").apply { start() }
+    }, "Couchdive-mic-check").apply { start() }
 
     fun stop() { running = false }
 }

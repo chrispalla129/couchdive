@@ -23,13 +23,14 @@ import android.view.*
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.animation.DecelerateInterpolator
 import android.widget.*
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import inc.`fun`.joyride.art.*
 import inc.`fun`.joyride.skydive.MediaListener
+import inc.`fun`.joyride.skydive.PhoneServer
 import inc.`fun`.joyride.skydive.SkydiveChip
 import inc.`fun`.joyride.skydive.SkydiveForeground
+import inc.`fun`.joyride.skydive.SkydiveKeys
 import inc.`fun`.joyride.skydive.SkydiveSearch
 import inc.`fun`.joyride.skydive.SkydiveVideoPictures
 import inc.`fun`.joyride.skydive.SkydiveWindows
@@ -51,7 +52,7 @@ class MainActivity : ComponentActivity() {
     private val tv by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
     private val main = Handler(Looper.getMainLooper())
     private val reconnectTimeout = Runnable { refresh() }
-    private val back = OnBackInvokedCallback { goBack() }
+    private val back = object : OnBackPressedCallback(false) { override fun handleOnBackPressed() = goBack() }
     private lateinit var container: ScrollView
     private lateinit var pages: FrameLayout
     private val current get() = pages.getChildAt(pages.childCount - 1)
@@ -91,6 +92,7 @@ class MainActivity : ComponentActivity() {
         pages = FrameLayout(this)
         container.addView(pages, MATCH_PARENT, MATCH_PARENT)
         setContentView(container)
+        onBackPressedDispatcher.addCallback(this, back)
         unwrapped = state?.getBoolean("unwrapped") == true
         awaitingLogin = state?.getBoolean("awaitingLogin") ?: signing
         accessStep = state?.getString("accessStep")?.let(AccessStep::valueOf) ?: AccessStep.INTRO
@@ -130,6 +132,7 @@ class MainActivity : ComponentActivity() {
         if (next == Page.HOME || next == Page.SETTINGS) returnTo = null
         if (next == Page.HOME) settingsRow = -1
         stopMicCheck()
+        if (next == Page.PHONE) openPairing() else closePairing()
         val intro = (current as? WelcomeView)?.takeIf {
             next == Page.SIGN_IN && it.width > 0 && ValueAnimator.areAnimatorsEnabled()
         }
@@ -146,7 +149,10 @@ class MainActivity : ComponentActivity() {
             Page.MICROPHONE -> SetupView(this, false, ::goBack, ::advance, {}, LevelView(this), step(next))
             Page.BUTTON -> SetupView(this, false, ::goBack, ::advance, {}, keyCap(SkydiveWindows.remoteKeyName(this)), step(next))
             Page.VIDEO -> SettingsView(this, getString(R.string.video_question), ::goBack, step = step(next))
-            Page.CHIP -> SetupView(this, true, ::goBack, ::advance, {}, step = step(Page.VIDEO))
+            Page.KEYS -> SetupView(this, true, ::goBack, ::advance, {}, step = step(next))
+            Page.CHIP -> SetupView(this, true, ::goBack, ::advance, {}, step = step(next))
+            Page.PHONE -> SetupView(this, false, ::goBack, ::advance, {}, pairing?.takeIf { it.url != null }?.let {
+                QrPairView(this, getString(R.string.phone_code_get), it.appUrl, getString(R.string.phone_code_connect), it.url!!) }, step(next))
             Page.SETTINGS -> SettingsView(this, getString(R.string.settings), ::goBack, settingsRow) { settingsRow = it }
             Page.HOME -> HomeView(this, {
                 if (live) SkydiveForeground.active?.end() else startVoice()
@@ -164,17 +170,15 @@ class MainActivity : ComponentActivity() {
                 .withEndAction { pages.removeView(intro) }.start()
         }
         container.scrollTo(0, 0)
-        onBackInvokedDispatcher.unregisterOnBackInvokedCallback(back)
-        if (next != Page.WELCOME && next != Page.HOME)
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, back)
+        back.isEnabled = next != Page.WELCOME && next != Page.HOME
         refresh()
     }
 
-    private fun setupPages() = setupPages(tv, setup.getBoolean("hardware_checked", false))
+    private fun setupPages() = setupPages(tv, setup.getBoolean("hardware_checked", false), SkydiveKeys.needed)
 
     private fun step(page: Page): String {
         val pages = setupPages()
-        return if (returnTo != null || pendingStart || pages.size <= 2) "" else getString(R.string.setup_step, pages.indexOf(page) + 1, pages.size)
+        return if (returnTo != null || pendingStart || pages.size <= 2) "" else getString(R.string.setup_step, pages.indexOf(stepOf(page)) + 1, pages.size)
     }
 
     /** Leaves a finished or skipped setup page for wherever comes next. */
@@ -183,7 +187,7 @@ class MainActivity : ComponentActivity() {
         returnTo?.let { return show(it) }
         if (pendingStart || setup.getBoolean("finished", false)) return finishSetup()
         val pages = setupPages()
-        val next = pages.getOrNull(pages.indexOf(if (page == Page.CHIP) Page.VIDEO else page) + 1)
+        val next = pages.getOrNull(pages.indexOf(stepOf(page)) + 1)
         if (next != null) return show(next)
         if (tv) setup.edit().putBoolean("hardware_checked", true).apply()
         finishSetup()
@@ -207,12 +211,15 @@ class MainActivity : ComponentActivity() {
                     AccessStep.INTRO -> if (pendingStart) skip() else show(returnTo ?: Page.SIGN_IN)
                 }
             }
-            Page.MICROPHONE, Page.BUTTON, Page.VIDEO ->
+            Page.KEYS, Page.MICROPHONE, Page.BUTTON, Page.VIDEO -> {
+                chipStep = ChipStep.INTRO
                 show(returnTo ?: setupPages().let { it[(it.indexOf(page) - 1).coerceAtLeast(0)] })
+            }
             Page.CHIP -> {
                 chipStep = ChipStep.INTRO
                 show(Page.VIDEO)
             }
+            Page.PHONE -> show(returnTo ?: Page.MICROPHONE)
             Page.SETTINGS -> show(Page.HOME)
             Page.WELCOME, Page.HOME -> Unit
         }
@@ -244,6 +251,8 @@ class MainActivity : ComponentActivity() {
             is SetupView -> if (page == Page.MICROPHONE) showMicrophone(view)
             else if (page == Page.BUTTON) showButton(view)
             else if (page == Page.CHIP) showChip(view)
+            else if (page == Page.KEYS) showKeys(view)
+            else if (page == Page.PHONE) showPhone(view)
             else if (page == Page.SIGN_IN) {
                 val title = "I'm powered by ChatGPT"
                 val code = deviceCode
@@ -334,7 +343,7 @@ class MainActivity : ComponentActivity() {
                     is ChatLogin.ExchangeFailed -> "OpenAI couldn’t complete sign-in (HTTP ${failure.status}). Try again."
                     else -> "Sign-in didn’t finish. Try again."
                 }
-                if (signInError != null) android.util.Log.w("Joyride", "Sign-in failed: " + failure!!.javaClass.simpleName)
+                if (signInError != null) android.util.Log.w("Couchdive", "Sign-in failed: " + failure!!.javaClass.simpleName)
                 visible.value?.let { if (it.page == Page.SIGN_IN) it.show(Page.SIGN_IN, rebuild = true) else it.refresh() }
             }
         }
@@ -350,7 +359,7 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             accessStep = AccessStep.RETRY
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "Touch and hold Joyride, then tap App info.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Touch and hold Couchdive, then tap App info.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -382,7 +391,7 @@ class MainActivity : ComponentActivity() {
         if (microphones.isEmpty()) {
             stopMicCheck()
             return view.ask(getString(R.string.mic_missing), getString(R.string.mic_missing_help),
-                getString(R.string.mic_check_again), ::refresh, getString(R.string.mic_continue_anyway), ::advance)
+                getString(R.string.phone_use), { show(Page.PHONE) }, getString(R.string.mic_check_again), ::refresh)
         }
         if (!allowed) return view.ask(getString(R.string.mic_allow_title), getString(R.string.mic_allow_help),
             getString(if (micDenied) R.string.open_app_info else R.string.mic_allow), {
@@ -398,11 +407,54 @@ class MainActivity : ComponentActivity() {
         val source = microphones.joinToString(" or ")
         when (micState) {
             SpeechMeter.State.LISTENING -> view.ask(getString(R.string.mic_say), getString(R.string.mic_say_help, source),
-                getString(R.string.next), ::advance)
+                getString(R.string.next), ::advance, getString(R.string.phone_use), { show(Page.PHONE) })
             SpeechMeter.State.HEARD -> view.ask(getString(R.string.mic_heard), getString(R.string.mic_heard_help, source),
-                getString(R.string.next), ::advance)
+                getString(R.string.next), ::advance, getString(R.string.phone_use), { show(Page.PHONE) })
             SpeechMeter.State.SILENT -> view.ask(getString(R.string.mic_silent), getString(R.string.mic_silent_help),
-                getString(R.string.next), ::advance)
+                getString(R.string.next), ::advance, getString(R.string.phone_use), { show(Page.PHONE) })
+        }
+    }
+
+    private var pairing: PairingPage? = null
+
+    /** Serves the QR code's page, then shows the code. */
+    private fun openPairing() {
+        if (pairing != null) return
+        SkydiveWindows.instance?.openToPhones(true) ?: return
+        val page = PairingPage(applicationContext, PairingPage.address(this) ?: return)
+        pairing = page
+        Thread {
+            val failure = runCatching { page.open() }.exceptionOrNull()
+            main.post {
+                if (failure != null) android.util.Log.w("Couchdive", "Pairing page failed: ${failure.javaClass.simpleName}")
+                if (pairing === page && this.page == Page.PHONE) show(Page.PHONE, rebuild = true)
+            }
+        }.start()
+    }
+
+    private fun closePairing() {
+        val open = pairing ?: return
+        pairing = null
+        open.close()
+        if (PhoneServer.phone(this) == null) SkydiveWindows.instance?.openToPhones(false)
+    }
+
+    private fun showPhone(view: SetupView) {
+        val phone = PhoneServer.phone(this)
+        when {
+            phone != null -> view.ask(getString(R.string.phone_paired, phone), getString(R.string.phone_paired_help),
+                getString(R.string.next), ::advance, getString(R.string.phone_forget_all), {
+                    closePairing()
+                    SkydiveWindows.instance?.openToPhones(false)
+                    PhoneServer.forgetPhones(this)
+                    show(Page.PHONE, rebuild = true)
+                })
+            !connected -> view.ask(getString(R.string.phone_scan), getString(R.string.phone_needs_controls, getString(R.string.controls_name)),
+                getString(R.string.skip), ::advance)
+            pairing == null -> view.ask(getString(R.string.phone_scan), getString(R.string.phone_needs_network),
+                getString(R.string.mic_check_again), { show(Page.PHONE, rebuild = true) }, getString(R.string.skip), ::advance)
+            else -> view.ask(getString(R.string.phone_scan), getString(R.string.phone_scan_help),
+                getString(R.string.skip), ::advance)
         }
     }
 
@@ -456,38 +508,54 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showChip(view: SetupView) {
-        val other = getString(R.string.chip_other)
         if (SkydiveChip.enabled(this)) return view.ask(getString(R.string.chip_on_title), getString(R.string.chip_on_help),
             getString(R.string.next), ::advance)
+        askForDebugging(view, R.string.chip_title, R.string.chip_help, getString(R.string.chip_other), ::goBack)
+    }
+
+    /** Before Android 13, only debugging access can press the remote's buttons. */
+    private fun showKeys(view: SetupView) {
+        if (SkydiveKeys.enabled(this)) return view.ask(getString(R.string.keys_on_title), getString(R.string.keys_on_help),
+            getString(R.string.next), ::advance, getString(R.string.keys_turn_off), {
+                SkydiveKeys.turnOff(this)
+                refresh()
+            })
+        askForDebugging(view, R.string.keys_title, R.string.keys_help, getString(R.string.skip), ::advance)
+    }
+
+    private fun askForDebugging(view: SetupView, title: Int, help: Int, other: String, otherwise: () -> Unit) {
         when (chipStep) {
-            ChipStep.INTRO -> view.ask(getString(R.string.chip_title), getString(R.string.chip_help),
-                getString(R.string.chip_turn_on), ::turnOnChip, other, ::goBack)
-            ChipStep.WAITING -> view.ask(getString(R.string.chip_title), getString(R.string.chip_waiting_help),
+            ChipStep.INTRO -> view.ask(getString(title), getString(help),
+                getString(R.string.chip_turn_on), ::allowDebugging, other, otherwise)
+            ChipStep.WAITING -> view.ask(getString(title), getString(R.string.chip_waiting_help),
                 getString(R.string.chip_waiting), {}, busy = true)
             ChipStep.NO_ADB -> view.ask(getString(R.string.chip_no_adb_title), getString(R.string.chip_no_adb_help),
-                getString(R.string.chip_open_settings), ::openDeveloperSettings, other, ::goBack)
+                getString(R.string.chip_open_settings), ::openDeveloperSettings, other, otherwise)
             ChipStep.DENIED -> view.ask(getString(R.string.chip_denied_title), getString(R.string.chip_waiting_help),
-                getString(R.string.chip_try_again), ::turnOnChip, other, ::goBack)
+                getString(R.string.chip_try_again), ::allowDebugging, other, otherwise)
             ChipStep.FAILED -> view.ask(getString(R.string.chip_failed_title), getString(R.string.chip_failed_help),
-                getString(R.string.chip_try_again), ::turnOnChip, other, ::goBack)
+                getString(R.string.chip_try_again), ::allowDebugging, other, otherwise)
         }
     }
 
-    private fun turnOnChip() {
+    /** For the capture chip or button presses, whichever page is open. */
+    private fun allowDebugging() {
+        val opened = page
         chipStep = ChipStep.WAITING
         refresh()
         Thread {
-            val failure = SkydiveChip.turnOn(applicationContext)
+            val failure = if (opened == Page.KEYS) SkydiveKeys.turnOn(applicationContext) else SkydiveChip.turnOn(applicationContext)
             main.post {
-                // They went back to choose something else in the meantime.
-                if (chipStep != ChipStep.WAITING) return@post SkydiveChip.turnOff(applicationContext)
+                // They left the page in the meantime.
+                if (chipStep != ChipStep.WAITING || page != opened) return@post if (opened == Page.KEYS)
+                    SkydiveKeys.turnOff(applicationContext) else SkydiveChip.turnOff(applicationContext)
                 chipStep = when (failure) {
                     null -> ChipStep.INTRO
                     is ConnectException -> ChipStep.NO_ADB
                     is SkydiveChip.NoPicture -> ChipStep.FAILED
                     else -> ChipStep.DENIED
                 }
-                if (page == Page.CHIP) refresh()
+                refresh()
             }
         }.start()
     }
@@ -521,7 +589,11 @@ class MainActivity : ComponentActivity() {
             add(Setting(getString(R.string.settings_microphone),
                 MicCheck.microphones(this@MainActivity).joinToString().replaceFirstChar(Char::uppercase)
                     .ifEmpty { getString(R.string.mic_missing) }) { openFromSettings(Page.MICROPHONE) })
+            add(Setting(getString(R.string.phone_setting), PhoneServer.phone(this@MainActivity) ?: getString(R.string.phone_setting_help))
+                { openFromSettings(Page.PHONE) })
             add(Setting(getString(R.string.settings_button), SkydiveWindows.remoteKeyName(this@MainActivity), action = ::pickRemoteButton))
+            if (SkydiveKeys.needed) add(Setting(getString(R.string.keys_setting), onOff(SkydiveKeys.enabled(this@MainActivity)))
+                { openFromSettings(Page.KEYS) })
             add(Setting(getString(R.string.settings_video)))
             add(Setting(getString(R.string.video_pictures_title), getString(
                 if (SkydiveChip.enabled(this@MainActivity)) R.string.capture_chip
@@ -589,7 +661,7 @@ class MainActivity : ComponentActivity() {
 
     private fun addTile() {
         val manager = getSystemService(StatusBarManager::class.java)
-        if (manager == null) {
+        if (manager == null || Build.VERSION.SDK_INT < 33) {
             Toast.makeText(this, R.string.manual_tile, Toast.LENGTH_LONG).show()
             return
         }
@@ -609,7 +681,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Learns the remote button that starts and stops Joyride from the next press. */
+    /** Learns the remote button that starts and stops Couchdive from the next press. */
     private fun pickRemoteButton() {
         SkydiveWindows.learning = true
         dialog = AlertDialog.Builder(this).setTitle(R.string.remote_button_title).setMessage(R.string.remote_button_help)
@@ -651,6 +723,8 @@ class MainActivity : ComponentActivity() {
         offerWidget = false
         message = ""
         if (!login.signedIn) return show(Page.SIGN_IN)
+        if (tv && MicCheck.microphones(this).isEmpty() && PhoneServer.phone(this) != null)
+            return update(getString(R.string.phone_start_there))
         pendingStart = true
         controlsWait.begin(SystemClock.uptimeMillis())
         refresh()
@@ -720,7 +794,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         visible.value = this
-        refresh()
+        if (page == Page.PHONE && pairing == null) show(Page.PHONE, rebuild = true) else refresh()
         if (widgetStart) {
             if (page == Page.SETTINGS) show(Page.HOME)
             widgetStart = false
@@ -735,6 +809,7 @@ class MainActivity : ComponentActivity() {
         main.removeCallbacks(reconnectTimeout)
         popup?.dismiss()
         stopMicCheck()
+        closePairing()
         offerWidget = false
         visible.compareAndSet(this, null)
         super.onPause()

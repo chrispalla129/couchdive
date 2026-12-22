@@ -81,7 +81,7 @@ internal class SkydiveVideo(context: EglBase.Context,
                 it.bitratePriority = 4.0
                 it.networkPriority = Priority.HIGH
             }
-            if (!sender.setParameters(params)) android.util.Log.w("Joyride", "Voice has no priority")
+            if (!sender.setParameters(params)) android.util.Log.w("Couchdive", "Voice has no priority")
         }
 
         // Desktop commands use picture coordinates. On a slow connection
@@ -90,7 +90,7 @@ internal class SkydiveVideo(context: EglBase.Context,
             val params = sender.parameters
             params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
             params.encodings.forEach { it.maxBitrateBps = maxBitrate }
-            if (!sender.setParameters(params)) android.util.Log.w("Joyride", "Using WebRTC default rate control")
+            if (!sender.setParameters(params)) android.util.Log.w("Couchdive", "Using WebRTC default rate control")
         }
     }
 
@@ -101,7 +101,7 @@ internal class SkydiveVideo(context: EglBase.Context,
         ?: SoftwareH264EncoderFactory.find(context)
         ?: HardwareVideoEncoderFactory(context, false, false)
 
-    init { android.util.Log.i("Joyride", "Encoder: ${if (factory is SoftwareH264EncoderFactory) "software" else "hardware"}") }
+    init { android.util.Log.i("Couchdive", "Encoder: ${if (factory is SoftwareH264EncoderFactory) "software" else "hardware"}") }
     // Software encoding at 30 fps takes over a CPU core on a TV and makes playing video stutter.
     val maxFps = if (factory is SoftwareH264EncoderFactory) SOFTWARE_FPS else MAX_FPS
     // Preserve the clock across encoder recreation on the same connection.

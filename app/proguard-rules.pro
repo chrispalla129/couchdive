@@ -6,3 +6,6 @@
 -keepclasseswithmembers,includedescriptorclasses class org.jni_zero.** {
     @org.jni_zero.CalledByNative *;
 }
+
+# Started by name through adb, see SkydiveKeys.
+-keepclassmembers class inc.fun.joyride.skydive.KeyPresser { public static void main(java.lang.String[]); }

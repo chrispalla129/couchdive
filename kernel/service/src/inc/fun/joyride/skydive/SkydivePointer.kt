@@ -24,7 +24,7 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
     private var greeting: SkydiveAnnouncement? = null
     private var greetingPending = false
     private var connecting = false
-    // The rounded tip of the rendered cursor is at (4, 4) inside its 44 dp box.
+    // The cushion's top left corner is what points. It's at (TIP_X, TIP_Y) inside its 44 dp box.
     private val cursor = ImageView(context).apply {
         setImageResource(R.drawable.cursor)
         setLayerType(LAYER_TYPE_SOFTWARE, Paint().apply {
@@ -58,8 +58,8 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
         layoutDirection = LAYOUT_DIRECTION_LTR
         addView(pulse, (62*d).toInt(), (62*d).toInt())
         addView(cursor, (44*d).toInt(), (44*d).toInt())
-        cursor.pivotX = 4 * d
-        cursor.pivotY = 4 * d
+        cursor.pivotX = TIP_X * d
+        cursor.pivotY = TIP_Y * d
         targetChanged(false)
     }
 
@@ -142,7 +142,7 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
         val bubble = greeting ?: return
         if (bubble.visibility == VISIBLE) {
             // Align the middle of the bubble with Joy's eyes, including wrapped text.
-            val top = (cursor.y + 17*d - bubble.height / 2f).roundToInt()
+            val top = (cursor.y + EYES_Y*d - bubble.height / 2f).roundToInt()
             bubble.offsetTopAndBottom(top - bubble.top)
         }
     }
@@ -154,7 +154,7 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
             val last = destination
             // Park Joy just left of center, with the eyes one-third down the screen.
             val startX = width * .38f - cursor.measuredWidth / 2f + cursor.pivotX
-            val startY = height / 3f - 17*d + cursor.pivotY
+            val startY = height / 3f - EYES_Y*d + cursor.pivotY
             move(last?.x ?: startX, last?.y ?: startY, false, 0)
         }
         val bubble = greeting ?: return
@@ -221,5 +221,8 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
     private companion object {
         const val GREETING_MS = 3_000L
         const val PRESS_MS = 190L
+        const val TIP_X = 7f
+        const val TIP_Y = 2.4f
+        const val EYES_Y = 20
     }
 }

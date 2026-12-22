@@ -67,7 +67,7 @@ internal fun View.remoteFocus(radius: Int = 100) {
 }
 
 /** A crisp QR code: one pixel per module, scaled up without smoothing. */
-private class QrView(context: Context, text: String) : ImageView(context) {
+internal class QrView(context: Context, text: String) : ImageView(context) {
     init {
         val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0,
             mapOf(com.google.zxing.EncodeHintType.MARGIN to 2))
@@ -76,7 +76,18 @@ private class QrView(context: Context, text: String) : ImageView(context) {
             bitmap.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
         setImageDrawable(android.graphics.drawable.BitmapDrawable(resources, bitmap).apply { isFilterBitmap = false })
         scaleType = ScaleType.FIT_CENTER
-        contentDescription = "QR code for $text"
+        contentDescription = "QR code for ${text.substringBefore('#')}" // A pairing code's secret follows the #.
+    }
+}
+
+/** Two QR codes side by side, far enough apart for a phone to pick one. */
+internal class QrPairView(context: Context, first: String, firstText: String, second: String, secondText: String) : LinearLayout(context) {
+    init {
+        for ((words, text) in listOf(first to firstText, second to secondText)) addView(LinearLayout(context).apply {
+            orientation = VERTICAL
+            addView(context.label(words, 17, ink, 600), MATCH_PARENT, WRAP_CONTENT)
+            addView(QrView(context, text), LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = context.dp(8); bottomMargin = context.dp(8) })
+        }, LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = context.dp(16); marginEnd = context.dp(16) })
     }
 }
 
@@ -159,7 +170,7 @@ internal class WelcomeView(context: Context, opened: Boolean, private val next: 
     }
     private val greeting = introLine(context.getString(R.string.greeting))
     private val description = introLine(SpannableStringBuilder()
-        .append("You can ask me to do anything on your phone and I can do it ")
+        .append("You can ask me to do anything from your couch and I can do it ")
         .append("really, really fast.", glow, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE))
     private val pulse = ValueAnimator.ofFloat(1f, 0f).apply {
         duration = 1600L
@@ -316,7 +327,7 @@ internal class SetupView(
         center = object : FrameLayout(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-                if (getChildAt(0) is VideoView || getChildAt(0) is GalaxyGuideView) return
+                if (getChildAt(0) is VideoView || getChildAt(0) is GalaxyGuideView || getChildAt(0) is QrPairView) return
                 val side = minOf(context.dp(if (access) 344 else 280), measuredWidth, measuredHeight)
                 val exact = MeasureSpec.makeMeasureSpec(side, MeasureSpec.EXACTLY)
                 getChildAt(0).measure(exact, exact)
@@ -520,7 +531,7 @@ internal class HomeView(context: Context, start: () -> Unit, options: (View) -> 
     private val footer = LinearLayout(context)
     private val status = context.label("").apply { accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE }
     private val menu = ImageButton(context).apply {
-        setImageResource(R.drawable.more)
+        setImageResource(R.drawable.cog)
         setBackgroundResource(R.drawable.more_background)
         contentDescription = context.getString(R.string.more_options)
         filterTouchesWhenObscured = true

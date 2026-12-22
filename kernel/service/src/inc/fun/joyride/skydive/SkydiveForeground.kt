@@ -13,6 +13,8 @@ import android.util.Log
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import inc.`fun`.joyride.MainActivity
 import inc.`fun`.joyride.R
 import inc.`fun`.joyride.StartWidget
@@ -53,7 +55,13 @@ class SkydiveForeground : android.app.Service() {
     // Use the encoder clock. Main-thread delivery can batch several callbacks.
     private var secondStart = 0L
     private var inSecond = 0
+    private var keys: SkydiveKeys? = null
     private var peak = 0
+    /** The phone speaking for this session, instead of the TV's microphone. */
+    internal var phoneAudio: PhoneAudio? = null
+        private set
+    var connected = false
+        private set
     @Volatile var generation = -1L
         private set
     private val locked = object : BroadcastReceiver() {
@@ -63,7 +71,7 @@ class SkydiveForeground : android.app.Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "stop") { end(); stopSelf(); return START_NOT_STICKY }
         if (active != null) return START_NOT_STICKY
-        val projection = intent?.getParcelableExtra("projection", Intent::class.java)
+        val projection = intent?.let { IntentCompat.getParcelableExtra(it, "projection", Intent::class.java) }
         val task = intent?.getStringExtra("task")
         val access = SkydiveWindows.instance
         // TVs send screenshots, so they need no screen sharing grant.
@@ -77,7 +85,13 @@ class SkydiveForeground : android.app.Service() {
         val note = Notification.Builder(this, "session").setSmallIcon(R.drawable.notification_cursor)
             .setContentTitle(getString(R.string.session_active)).setContentText("Tap to stop sharing and control")
             .setContentIntent(stop).setOngoing(true).build()
-        val audio = if (task.isEmpty()) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        // A phone's sound needs no microphone permission here, and the TV may not have a microphone at all.
+        phoneAudio = if (intent.getBooleanExtra("phone", false)) ax.phones?.audio else null
+        val audio = when {
+            phoneAudio != null -> ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            task.isEmpty() -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            else -> 0
+        }
         startForeground(1, note, (if (projection != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0) or audio)
         microphone = if (task.isEmpty()) SessionMicrophone(
             record = { enabled, applied -> peer?.setRecording(enabled, applied) },
@@ -85,14 +99,15 @@ class SkydiveForeground : android.app.Service() {
         ) else null
         current.value = this
         if (tv) sessionLog = SessionLog(this)
-        registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, locked, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         try {
             screen = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
+            if (SkydiveKeys.needed) keys = SkydiveKeys(ax)
             controls = SkydiveOverlays(ax, timing.getJSONObject("overlay").getLong("announcementMs"))
             gesture = SkydiveGesture(ax, screen, controls!!, timing.getJSONObject("input").getLong("skydiveHoldMs"))
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)
-            // On a TV, start over whatever is playing. But the AI can't use Joyride's own screen, so leave that one.
+            // On a TV, start over whatever is playing. But the AI can't use Couchdive's own screen, so leave that one.
             if (!tv || MainActivity.inFront) check(ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
             peer = SkydivePeer(this, task, projection, captureSize()).also { it.start() }
             main.postDelayed(deadline, handshake.toLong())
@@ -105,14 +120,24 @@ class SkydiveForeground : android.app.Service() {
     fun connected(voice: Boolean) {
         if (active !== this) return
         main.removeCallbacks(deadline)
+        connected = true
+        ax.phones?.listening()
         controls?.connected(voice)
         if (voice) microphone?.connect() else MainActivity.update(getString(R.string.working))
         observe()
-        Log.i("Joyride", "Connected in ${SystemClock.elapsedRealtime()-start} ms")
+        Log.i("Couchdive", "Connected in ${SystemClock.elapsedRealtime()-start} ms")
     }
 
     fun connectionWeak(weak: Boolean) {
         if (active === this) controls?.announce(getString(if (weak) R.string.connection_weak else R.string.connection_back))
+    }
+
+    /** Switches a session that's already running over to a phone. */
+    internal fun usePhone(audio: PhoneAudio) {
+        if (active !== this) return
+        phoneAudio = audio
+        peer?.usePhone(audio)
+        microphone?.mute(false)
     }
 
     internal fun setMicrophoneMuted(value: Boolean) {
@@ -144,7 +169,7 @@ class SkydiveForeground : android.app.Service() {
             peer?.resize(captureSize())
         }
         controls?.targetChanged(next != null)
-        Log.i("Joyride", "Target window: " + (next?.app ?: "none"))
+        Log.i("Couchdive", "Target window: " + (next?.app ?: "none"))
         target = next
         interruptInput()
     }
@@ -155,7 +180,7 @@ class SkydiveForeground : android.app.Service() {
     fun remotePressed() {
         interruptInput()
         val now = SystemClock.uptimeMillis()
-        if (now - pressedAt > 2_000) Log.i("Joyride", "Viewer pressed a remote key")
+        if (now - pressedAt > 2_000) Log.i("Couchdive", "Viewer pressed a remote key")
         pressedAt = now
     }
 
@@ -182,11 +207,12 @@ class SkydiveForeground : android.app.Service() {
             inSecond = 0
         }
         peak = maxOf(peak, ++inSecond)
-        if (++count == 1) Log.i("Joyride", "First picture ${w}x$h in ${SystemClock.elapsedRealtime()-start} ms")
+        if (++count == 1) Log.i("Couchdive", "First picture ${w}x$h in ${SystemClock.elapsedRealtime()-start} ms")
         return true
     }
 
-    fun dispatch(method: String, p: JSONObject, done: (Any?) -> Unit) {
+    fun dispatch(method: String, p: JSONObject, reply: (Any?) -> Unit) {
+        val done: (Any?) -> Unit = { result -> keys?.afterPresses { reply(result) } ?: reply(result) }
         if (active !== this) return done(false)
         // Only what the AI does to the screen needs new pictures to follow; bubbles, searches and volume don't.
         if (if (method == "skydive_tool") p.optString("name") in setOf("tv_open_app", "tv_app_search")
@@ -198,11 +224,11 @@ class SkydiveForeground : android.app.Service() {
         }
         observe()
         val window = target ?: run {
-            Log.w("Joyride", "Rejected $method: no controllable window in front")
+            Log.w("Couchdive", "Rejected $method: no controllable window in front")
             return done(false)
         }
         if (p.optLong("input_window", -1) != generation || w == 0) {
-            Log.w("Joyride", "Rejected $method: picture is stale (window ${p.optLong("input_window", -1)} vs $generation)")
+            Log.w("Couchdive", "Rejected $method: picture is stale (window ${p.optLong("input_window", -1)} vs $generation)")
             return done(false)
         }
         // Shortcuts and typing can start an action without moving the pointer.
@@ -213,8 +239,8 @@ class SkydiveForeground : android.app.Service() {
                 "skydive_ink" -> done(controls?.draw(p, w, h) == true)
                 "type_text" -> done(if (SystemClock.uptimeMillis() < launcherArmed) launchApp(p.getString("text"))
                     else SkydiveEditor.apply(ax, window, p, p.getString("text"))
-                        .also { Log.i("Joyride", "Type ${p.getString("text").length} chars -> $it") })
-                "press_key" -> done(when (p.getString("key").lowercase().also { Log.i("Joyride", "Key $it") }) {
+                        .also { Log.i("Couchdive", "Type ${p.getString("text").length} chars -> $it") })
+                "press_key" -> done(when (p.getString("key").lowercase().also { Log.i("Couchdive", "Key $it") }) {
                     "back","esc","escape","browser_back","browserback","alt+left" ->
                         ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
                     "spotlight" -> {
@@ -237,12 +263,12 @@ class SkydiveForeground : android.app.Service() {
                 else -> gesture!!.apply(method, p, w, h, done)
             }
         } catch (e: Exception) {
-            Log.w("Joyride", "Rejected $method: ${e.javaClass.simpleName}")
+            Log.w("Couchdive", "Rejected $method: ${e.javaClass.simpleName}")
             done(false)
         }
     }
 
-    // Launchable apps, TV launcher entries first; Joyride itself is left out.
+    // Launchable apps, TV launcher entries first; Couchdive itself is left out.
     private fun launchable() = listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER).flatMap {
         packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(it), 0)
     }.filter { it.activityInfo.packageName != packageName }
@@ -286,7 +312,7 @@ class SkydiveForeground : android.app.Service() {
         val intent = searchStart(pkg, query)
             ?: return "$label has no search shortcut: open it with tv_open_app and use its own search screen."
         ax.startActivity(intent)
-        Log.i("Joyride", "App search: $pkg ${intent.action}")
+        Log.i("Couchdive", "App search: $pkg ${intent.action}")
         return "Asked $label to show its search results for \"$query\". Check the picture: the first result is " +
             "usually highlighted, so press Return to play it or use the arrow keys to pick another."
     }
@@ -310,7 +336,7 @@ class SkydiveForeground : android.app.Service() {
         val match = findApp(query)
         if (match == null) {
             controls?.announce("No app named $query")
-            Log.i("Joyride", "Launch: no app matches \"$query\"")
+            Log.i("Couchdive", "Launch: no app matches \"$query\"")
             return false
         }
         val info = match.activityInfo
@@ -318,7 +344,7 @@ class SkydiveForeground : android.app.Service() {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
         // Only Spotlight is followed by a Return that would press Select in the app.
         if (spotlight) launchedUntil = SystemClock.uptimeMillis() + 3_000
-        Log.i("Joyride", "Launch: \"$query\" -> ${info.packageName}")
+        Log.i("Couchdive", "Launch: \"$query\" -> ${info.packageName}")
         return true
     }
 
@@ -344,8 +370,8 @@ class SkydiveForeground : android.app.Service() {
         val item = clickable ?: focusable ?: return false
         if (item.isFocusable && !item.isFocused) item.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val ok = (item.isClickable && item.performAction(AccessibilityNodeInfo.ACTION_CLICK)) ||
-            (item.isFocusable && ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DPAD_CENTER))
-        Log.i("Joyride", "Click item ${item.className} ${item.viewIdResourceName ?: ""} at $x,$y -> $ok")
+            (item.isFocusable && press(AccessibilityService.GLOBAL_ACTION_DPAD_CENTER))
+        Log.i("Couchdive", "Click item ${item.className} ${item.viewIdResourceName ?: ""} at $x,$y -> $ok")
         return ok
     }
 
@@ -384,7 +410,7 @@ class SkydiveForeground : android.app.Service() {
             if (node.actionList.any { it.id == direction.id }) node.performAction(direction.id)
             else node.performAction(if (back) AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
         } == true
-        Log.i("Joyride", "Scroll ${list?.className ?: "nothing"} at $x,$y ${if (vertical) dy else dx} -> $scrolled")
+        Log.i("Couchdive", "Scroll ${list?.className ?: "nothing"} at $x,$y ${if (vertical) dy else dx} -> $scrolled")
         if (scrolled) return true
         // Focus-driven TV rows: exactly one D-pad step, so the AI can count its way to a target.
         return dpad(if (vertical) (if (back) "up" else "down") else (if (back) "left" else "right"))
@@ -405,14 +431,14 @@ class SkydiveForeground : android.app.Service() {
         repeat(count) {
             audio.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, adjust, android.media.AudioManager.FLAG_SHOW_UI)
         }
-        Log.i("Joyride", "Volume $direction x$count")
+        Log.i("Couchdive", "Volume $direction x$count")
         return true
     }
 
     /** Answers the TV session's tools (declared in [SkydiveSignaling.tvTools]) with text for the model. */
     private fun tool(name: String, arguments: String, done: (Any?) -> Unit) {
         val args = runCatching { JSONObject(arguments) }.getOrElse { JSONObject() }
-        Log.i("Joyride", "Tool $name ${args.keys().asSequence().toList()}")
+        Log.i("Couchdive", "Tool $name ${args.keys().asSequence().toList()}")
         // A failing tool must never take the session (or the app) down with it.
         done(try { when (name) {
             "tv_volume" -> {
@@ -436,7 +462,7 @@ class SkydiveForeground : android.app.Service() {
                 // Answer once the fresh picture has had time to reach the AI.
                 peer?.refresh(0)
                 val text = readScreen()
-                Log.i("Joyride", "Tool $name -> ${text.length} chars and a fresh picture")
+                Log.i("Couchdive", "Tool $name -> ${text.length} chars and a fresh picture")
                 main.postDelayed({ done(text) }, 800)
                 return
             }
@@ -444,22 +470,22 @@ class SkydiveForeground : android.app.Service() {
             "web_search", "live_web_search" -> return webSearch(args.optString("query").trim(), name == "live_web_search", done)
             else -> "Unknown tool $name."
         } } catch (e: Exception) {
-            Log.w("Joyride", "Tool $name failed: ${e.javaClass.simpleName}")
+            Log.w("Couchdive", "Tool $name failed: ${e.javaClass.simpleName}")
             "The tool failed."
-        }.also { Log.i("Joyride", "Tool $name -> ${it.lineSequence().first().take(80)}") })
+        }.also { Log.i("Couchdive", "Tool $name -> ${it.lineSequence().first().take(80)}") })
     }
 
     private fun webSearch(query: String, live: Boolean, done: (Any?) -> Unit) {
         if (query.isEmpty()) return done("Give a query to search for.")
         val main = Handler(Looper.getMainLooper())
-        Log.i("Joyride", "Search \"${query.take(120)}\"" + if (SkydiveSearch.fast(this)) " fast" else "")
+        Log.i("Couchdive", "Search \"${query.take(120)}\"" + if (SkydiveSearch.fast(this)) " fast" else "")
         val status = "Searching the web..."
         controls?.working(status)
         Thread {
             val answer = try {
-                SkydiveSearch.run(inc.`fun`.joyride.ChatLogin(this), query, SkydiveSearch.fast(this), live).also { Log.i("Joyride", "Search answered ${it.length} chars" + if (live) " (live)" else " (cached)") }
+                SkydiveSearch.run(inc.`fun`.joyride.ChatLogin(this), query, SkydiveSearch.fast(this), live).also { Log.i("Couchdive", "Search answered ${it.length} chars" + if (live) " (live)" else " (cached)") }
             } catch (e: Exception) {
-                Log.w("Joyride", "Search failed: ${e.javaClass.simpleName} ${e.message.orEmpty().take(400)}")
+                Log.w("Couchdive", "Search failed: ${e.javaClass.simpleName} ${e.message.orEmpty().take(400)}")
                 "The web search failed."
             }
             main.post { controls?.workDone(status); done(answer) }
@@ -520,12 +546,12 @@ class SkydiveForeground : android.app.Service() {
         val now = SystemClock.uptimeMillis()
         audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0))
         audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0))
-        Log.i("Joyride", "Media key $key")
+        Log.i("Couchdive", "Media key $key")
         return true
     }
 
     // Outside a text field, arrows and Enter drive the D-pad: TV apps move focus with it.
-    private fun dpad(key: String): Boolean = ax.performGlobalAction(when (key.lowercase()) {
+    private fun dpad(key: String): Boolean = press(when (key.lowercase()) {
         "up" -> AccessibilityService.GLOBAL_ACTION_DPAD_UP
         "down" -> AccessibilityService.GLOBAL_ACTION_DPAD_DOWN
         "left" -> AccessibilityService.GLOBAL_ACTION_DPAD_LEFT
@@ -534,6 +560,8 @@ class SkydiveForeground : android.app.Service() {
         "home" -> AccessibilityService.GLOBAL_ACTION_HOME
         else -> return false
     })
+    private fun press(action: Int) = if (action == AccessibilityService.GLOBAL_ACTION_HOME) ax.performGlobalAction(action)
+        else keys?.press(action) ?: ax.performGlobalAction(action)
 
     fun end(reason: String? = null, timedOut: Boolean = false, accessDenied: Boolean = false) {
         if (active !== this) return
@@ -542,12 +570,13 @@ class SkydiveForeground : android.app.Service() {
         generation = -1
         main.removeCallbacksAndMessages(null)
         gesture?.cancel()
+        keys?.close()
         unregisterReceiver(locked)
         peer?.close()
         val pillShown = try {
             timedOut && reason != null && controls?.showEndPill(reason) == true
         } catch (e: RuntimeException) {
-            Log.w("Joyride", "Could not show timeout message", e)
+            Log.w("Couchdive", "Could not show timeout message", e)
             false
         }
         if (!pillShown) controls?.close()
@@ -563,11 +592,12 @@ class SkydiveForeground : android.app.Service() {
                 if (launcher != null && ax.target()?.app == launcher) {
                     ax.startActivity(Intent(ax, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-            }.onFailure { Log.w("Joyride", "Could not return to Joyride") }
+            }.onFailure { Log.w("Couchdive", "Could not return to Couchdive") }
         } else MainActivity.update(reason.orEmpty())
+        ax.phones?.ended(reason)
         val message = reason ?: "Session ended"
         if (reason != null && !pillShown && !accessDenied) Toast.makeText(this, reason, Toast.LENGTH_SHORT).show()
-        Log.i("Joyride", "$message · $count usable frames · peak $peak in one second")
+        Log.i("Couchdive", "$message · $count usable frames · peak $peak in one second")
         // Give it a moment to save the line above.
         sessionLog?.let { main.postDelayed(it::close, 500) }
         stopForeground(STOP_FOREGROUND_REMOVE)

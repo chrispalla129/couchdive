@@ -1,0 +1,11 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/icon_background"/>
+    <foreground>
+        <inset android:drawable="@drawable/phone"
+            android:insetLeft="25%" android:insetTop="25%" android:insetRight="25%" android:insetBottom="25%"/>
+    </foreground>
+    <monochrome>
+        <inset android:drawable="@drawable/notification"
+            android:insetLeft="25%" android:insetTop="25%" android:insetRight="25%" android:insetBottom="25%"/>
+    </monochrome>
+</adaptive-icon>

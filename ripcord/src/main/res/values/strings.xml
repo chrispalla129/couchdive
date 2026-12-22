@@ -1,0 +1,33 @@
+<resources>
+    <string name="app_name">Ripcord</string>
+    <string name="none_title">Connect to your TV</string>
+    <string name="none_help">On your TV, open Couchdive, then Settings, then Phone as microphone. Then scan code 2 on the TV.</string>
+    <string name="scan">Scan the code</string>
+    <string name="scan_help">Point at code 2 on your TV. Tap to zoom in.</string>
+    <string name="zoom">Camera picture. Tap to zoom.</string>
+    <string name="scan_wrong">That\'s not the connect code. Point at code 2 on your TV.</string>
+    <string name="no_camera">Couldn\'t use the camera here. Scan code 2 with your phone\'s camera app instead, then tap Connect on the page it opens.</string>
+    <string name="pair_title">Connect to %1$s?</string>
+    <string name="pair_help">This phone will be its microphone, only after you tap Start. What you say goes to ChatGPT through the TV\'s account.</string>
+    <string name="pair">Connect</string>
+    <string name="pairing">Connecting…</string>
+    <string name="pair_failed">Couldn\'t connect. Keep the codes open on the TV and use the same Wi-Fi, then try again.</string>
+    <string name="bad_code">That code doesn\'t work. Scan code 2 on your TV again.</string>
+    <string name="talk">Talk to %1$s</string>
+    <string name="talk_help">Tap Start, then say what you want on the TV. It goes to ChatGPT through the TV\'s account.</string>
+    <string name="start">Start</string>
+    <string name="stop">Stop</string>
+    <string name="forget">Forget this TV</string>
+    <string name="listening">%1$s is listening</string>
+    <string name="connecting">Connecting to %1$s…</string>
+    <string name="listening_help">You can turn off your phone\'s screen and keep talking.</string>
+    <string name="allow_microphone">Allow the microphone so the TV can hear you.</string>
+    <string name="allow_network">Allow nearby devices so this phone can reach the TV.</string>
+    <string name="open_app_info">Open app settings</string>
+    <string name="phone_channel">Talking to a TV</string>
+    <string name="phone_talking">Talking to %1$s</string>
+    <string name="phone_tap_to_stop">Tap to stop</string>
+    <string name="phone_refused">The TV no longer knows this phone. Forget this TV, then scan code 2 on it again.</string>
+    <string name="phone_unreachable">Couldn\'t reach %1$s. Check that it\'s on and on the same Wi-Fi.</string>
+    <string name="phone_no_microphone">Couldn\'t use this phone\'s microphone. Another app may be using it.</string>
+</resources>

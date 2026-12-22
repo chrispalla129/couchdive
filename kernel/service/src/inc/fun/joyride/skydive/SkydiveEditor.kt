@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import android.annotation.SuppressLint
 import android.os.Bundle
 import android.text.InputType
 import android.view.KeyEvent
@@ -9,6 +10,9 @@ import org.json.JSONObject
 
 /** Commit one edit to the focused editor. Never use the clipboard or retry an uncertain edit. */
 internal object SkydiveEditor {
+    /** The field and text that "select all" chose without an input method, as Android 12 TVs drop such a selection at once. */
+    private var selected: Pair<AccessibilityNodeInfo, String>? = null
+
     fun sensitive(type: Int) = when (type and (InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION)) {
         0x81, 0x91, 0xe1, 0x12 -> true // password, visible password, web password, numeric password
         else -> false
@@ -29,6 +33,12 @@ internal object SkydiveEditor {
         }
     }
 
+    private fun setText(node: AccessibilityNodeInfo, text: String) =
+        node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        })
+
+    @SuppressLint("NewApi") // The input method is null before Android 13.
     fun apply(ax: SkydiveWindows, target: SkydiveWindows.Target, params: JSONObject, text: String?): Boolean {
         if (text != null && (text.isEmpty() || text.length > 8192)) return false
         // dispatch() just rechecked the window and binding against the picture.
@@ -36,7 +46,7 @@ internal object SkydiveEditor {
         // There is no node to verify a selection or infer the destination of a tap.
         if (target.input != null) {
             if (params.optBoolean("require_selection")) return false
-            val ime = ax.inputMethod ?: return false
+            val ime = ax.ime ?: return false
             val connection = ime.currentInputConnection ?: return false
             if (text != null) connection.commitText(text, 1, null)
             else {
@@ -49,13 +59,18 @@ internal object SkydiveEditor {
         val node = ax.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
         if (!node.refresh() || node.windowId != target.id || !node.isEnabled || !node.isFocused ||
             !node.isEditable || node.isPassword || sensitive(node.inputType)) return false
-        val ime = ax.inputMethod
+        val ime = ax.ime
         val info = ime?.currentInputEditorInfo
         if (info != null && (info.packageName != node.packageName?.toString() || sensitive(info.inputType))) return false
         val connection = if (info != null && ime.currentInputStarted) ime.currentInputConnection else null
         val existing = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
-        val start = minOf(node.textSelectionStart, node.textSelectionEnd)
-        val end = maxOf(node.textSelectionStart, node.textSelectionEnd)
+        // An empty field may report no cursor. Android's own EditText then has no text either, which elsewhere means unknown.
+        val blank = existing.isEmpty() &&
+            (node.isShowingHintText || node.text != null || node.className == "android.widget.EditText")
+        val all = connection == null && selected == node to existing
+        selected = null
+        val start = if (blank || all) 0 else minOf(node.textSelectionStart, node.textSelectionEnd)
+        val end = if (blank) 0 else if (all) existing.length else maxOf(node.textSelectionStart, node.textSelectionEnd)
         if (params.optBoolean("require_selection")) {
             if (params.optBoolean("after_delete")) {
                 if (existing.isNotEmpty()) return false
@@ -70,9 +85,7 @@ internal object SkydiveEditor {
             // replace unknown or truncated content when selection isn't available.
             if (start < 0 || end > existing.length || (node.text == null && end != 0)) return false
             val result = existing.replaceRange(start, end, text)
-            val ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, result)
-            })
+            val ok = setText(node, result)
             if (ok && end < existing.length) node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start + text.length)
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, start + text.length)
@@ -83,11 +96,21 @@ internal object SkydiveEditor {
         if (chord == "ctrl+a") {
             if (existing.isEmpty()) return false
             if (connection != null) { connection.performContextMenuAction(android.R.id.selectAll); return true }
-            return node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
+            selected = node to existing
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, existing.length)
             })
+            return true
         }
+        if (connection == null && (chord == "backspace" || chord == "delete")) {
+            if (start < 0 || end > existing.length) return false
+            val from = if (start == end && chord == "backspace") maxOf(start - 1, 0) else start
+            val to = if (start == end && chord == "delete") minOf(end + 1, existing.length) else end
+            return from == to || setText(node, existing.removeRange(from, to))
+        }
+        if (connection == null && (chord.equals("enter", true) || chord.equals("return", true)))
+            return node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
         if (connection == null || info == null) return false
         if (chord.equals("tab", ignoreCase = true)) {
             val action = navigation(chord, info.imeOptions) ?: return false

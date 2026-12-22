@@ -35,7 +35,7 @@ internal class SkydiveCalls(
                 engine.function("takeMessage") { current }
                 engine.function("utf8Size") { (it[0] as String).toByteArray().size }
                 // The protocol reports rejected commands here; keep them in logcat for diagnosis.
-                engine.function("nativeLog") { android.util.Log.w("Joyride", it[0] as String); Unit }
+                engine.function("nativeLog") { android.util.Log.w("Couchdive", it[0] as String); Unit }
                 engine.function("activate") { if (!closed) main.post(activate); Unit }
                 engine.function("endCall") { args ->
                     val outcome = when {
@@ -75,7 +75,7 @@ internal class SkydiveCalls(
                 engine.evaluate<Unit>("const timing = " + asset("skydive/timing.json") + ";\n" + code + "\nvoid 0;")
                 pump = engine.compile("pump()", "message.js")
             } catch (e: Exception) {
-                android.util.Log.e("Joyride", "Protocol initialization failed " + e.javaClass.simpleName)
+                android.util.Log.e("Couchdive", "Protocol initialization failed " + e.javaClass.simpleName)
                 main.post { end(Outcome.FAILED) }
             }
         }

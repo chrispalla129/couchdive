@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit
  * Only adb's shell user may use it, so this runs kernel/tvcapture through the TV's own adb. Off until its owner turns it on.
  */
 internal class SkydiveChip(private val context: Context) : Closeable {
-    /** Joyride's key is allowed, but the hardware gave no picture. */
+    /** Couchdive's key is allowed, but the hardware gave no picture. */
     class NoPicture : IOException()
 
     companion object {
@@ -38,7 +38,7 @@ internal class SkydiveChip(private val context: Context) : Closeable {
             SkydiveVideoPictures.prefs(context).edit().putBoolean(PREFERENCE, on).apply()
 
         /**
-         * Asks the owner to allow Joyride's adb key and takes a test picture, since having the library doesn't prove
+         * Asks the owner to allow Couchdive's adb key and takes a test picture, since having the library doesn't prove
          * the hardware works. Blocks until then. Null on success, or what went wrong.
          */
         fun turnOn(context: Context): Exception? = try {
@@ -51,7 +51,7 @@ internal class SkydiveChip(private val context: Context) : Closeable {
             setEnabled(context, true)
             null
         } catch (error: Exception) {
-            Log.w("Joyride", "Capture chip setup failed: ${error.javaClass.simpleName}")
+            Log.w("Couchdive", "Capture chip setup failed: ${error.javaClass.simpleName}")
             error
         }
 
@@ -65,12 +65,12 @@ internal class SkydiveChip(private val context: Context) : Closeable {
 
         fun turnOff(context: Context) {
             setEnabled(context, false)
-            LocalAdb.forgetKey()
+            if (!SkydiveKeys.enabled(context)) LocalAdb.forgetKey()
         }
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor { Thread(it, "Joyride-chip") }
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "Couchdive-chip") }
     private val server = ServerSocket(0, 1, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
     private var adb: LocalAdb? = null
     private var socket: Socket? = null
@@ -82,7 +82,7 @@ internal class SkydiveChip(private val context: Context) : Closeable {
 
     fun start() {
         val token = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
-        Thread({ runHelper(token) }, "Joyride-chip-adb").start()
+        Thread({ runHelper(token) }, "Couchdive-chip-adb").start()
         worker.execute {
             try {
                 server.soTimeout = 10_000
@@ -93,7 +93,7 @@ internal class SkydiveChip(private val context: Context) : Closeable {
                 if (String(sent) != token) throw IOException("Wrong token")
                 ready = true
                 connecting = false
-                Log.i("Joyride", "Capture chip ready")
+                Log.i("Couchdive", "Capture chip ready")
             } catch (error: IOException) { giveUp(error) }
         }
     }
@@ -106,7 +106,7 @@ internal class SkydiveChip(private val context: Context) : Closeable {
                 // Android's linker runs the helper straight from the installed package.
                 val output = it.shell("exec /system/bin/linker '${context.applicationInfo.sourceDir}!/lib/armeabi-v7a/" +
                     "libtvcapture.so' ${server.localPort} $token", timeoutMs = 0)
-                if (output.isNotEmpty()) Log.w("Joyride", "Capture chip helper: ${output.take(120)}")
+                if (output.isNotEmpty()) Log.w("Couchdive", "Capture chip helper: ${output.take(120)}")
             }
         } catch (error: Exception) { giveUp(error) }
         // Without a helper nothing will connect, so stop waiting for it.
@@ -129,7 +129,7 @@ internal class SkydiveChip(private val context: Context) : Closeable {
         val input = DataInputStream(client.getInputStream())
         val result = input.readInt()
         if (result != 0) {
-            Log.i("Joyride", "Capture chip refused: ${Integer.reverseBytes(result)}")
+            Log.i("Couchdive", "Capture chip refused: ${Integer.reverseBytes(result)}")
             return null
         }
         val pixels = ByteArray(WIDTH * HEIGHT * 4).also(input::readFully)
@@ -143,7 +143,7 @@ internal class SkydiveChip(private val context: Context) : Closeable {
         ready = false
         connecting = false
         val stopped = synchronized(this) { closed }
-        if (!stopped) Log.w("Joyride", "Capture chip unavailable: ${error.javaClass.simpleName}: ${error.message}")
+        if (!stopped) Log.w("Couchdive", "Capture chip unavailable: ${error.javaClass.simpleName}: ${error.message}")
     }
 
     /** Closing its connection also ends the helper. */

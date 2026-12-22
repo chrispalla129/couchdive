@@ -6,6 +6,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties.*
 import android.util.Base64
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.*
 import java.security.*
 import javax.crypto.*
@@ -166,7 +168,7 @@ class ChatLogin(context: Context) {
             request.setRequestProperty("Content-Type", "application/json")
             request.outputStream.use { it.write(body.toString().toByteArray()) }
             return when (val status = request.responseCode) {
-                200 -> request.inputStream.use { JSONObject(String(it.readNBytes(131072))) }
+                200 -> request.inputStream.use { JSONObject(String(it.readUpTo(131072))) }
                 403, 404 -> null
                 else -> throw ExchangeFailed(status)
             }
@@ -204,7 +206,7 @@ class ChatLogin(context: Context) {
             request.outputStream.use { it.write(body.toByteArray()) }
             val status = request.responseCode
             if (status != 200) throw ExchangeFailed(status)
-            val result = request.inputStream.use { JSONObject(String(it.readNBytes(131072))) }
+            val result = request.inputStream.use { JSONObject(String(it.readUpTo(131072))) }
             val access = ChatCredentials.exchanged(result, refreshing)
             val auth = JSONObject().put("access_token", access.token)
                 .put("account_id", access.accountId)
@@ -217,4 +219,16 @@ class ChatLogin(context: Context) {
             return access
         } finally { request.disconnect() }
     }
+}
+
+/** InputStream.readNBytes, which Android only has from version 13. */
+internal fun InputStream.readUpTo(max: Int): ByteArray {
+    val out = ByteArrayOutputStream()
+    val part = ByteArray(8192)
+    while (out.size() < max) {
+        val count = read(part, 0, minOf(part.size, max - out.size()))
+        if (count < 0) break
+        out.write(part, 0, count)
+    }
+    return out.toByteArray()
 }

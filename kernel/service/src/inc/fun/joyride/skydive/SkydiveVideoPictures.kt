@@ -4,7 +4,7 @@ import android.content.Context
 
 /**
  * How the AI gets pictures while a video plays. TVs differ: on some, each screenshot freezes the video for a tenth
- * of a second, so take the best way this one supports. Anywhere else, Joyride simply takes 3 screenshots a second.
+ * of a second, so take the best way this one supports. Anywhere else, Couchdive simply takes 3 screenshots a second.
  */
 internal enum class SkydiveVideoPictures {
     /** Live from the capture hardware. */

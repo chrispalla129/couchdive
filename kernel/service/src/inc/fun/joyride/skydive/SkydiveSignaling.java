@@ -1,6 +1,7 @@
 package inc.fun.joyride.skydive;
 
 import inc.fun.joyride.ChatCredentials;
+import inc.fun.joyride.ChatLoginKt;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -69,7 +70,7 @@ final class SkydiveSignaling implements AutoCloseable {
             if (code != 400 && code != 429) return "";
             if (detail == null) return code == 400 ? "empty" : "";
             try (detail) {
-                byte[] bytes = detail.readNBytes(8192);
+                byte[] bytes = ChatLoginKt.readUpTo(detail, 8192);
                 String body = new String(bytes, StandardCharsets.UTF_8);
                 if (hasUsageLimit(body)) return "usage_limit";
                 if (code == 429) return "";

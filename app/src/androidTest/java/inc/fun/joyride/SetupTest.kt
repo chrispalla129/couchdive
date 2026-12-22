@@ -158,7 +158,7 @@ class SetupTest {
                 override fun startActivity(intent: Intent) { opened = intent }
             }
             val credit = HomeView(host, {}, {}).descendants().filterIsInstance<TextView>()
-                .single { it.text.toString() == "An experiment by fun.inc\nNot affiliated with OpenAI" }
+                .single { it.text.toString() == "Based on an experiment by fun.inc\nNot affiliated with OpenAI" }
             val text = credit.text as Spanned
             val link = credit.urls.single()
             assertEquals("fun.inc", text.toString().substring(text.getSpanStart(link), text.getSpanEnd(link)))
@@ -172,12 +172,12 @@ class SetupTest {
     @Test fun openingThePackageSurvivesRecreationAndRequiresSignIn() = withSetup(false, false) {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { a ->
-                val pouch = a.controls().single { it.contentDescription == "Open the foil pouch to meet Joy" }
+                val pouch = a.controls().single { it.contentDescription == "Open the foil pouch" }
                 assertTrue(pouch.performClick())
             }
             scenario.recreate()
-            scenario.awaitText("Hi, I'm Joy.")
-            val sentence = "You can ask me to do anything on your phone and I can do it really, really fast."
+            scenario.awaitText("Hi There!")
+            val sentence = "You can ask me to do anything from your couch and I can do it really, really fast."
             scenario.awaitText(sentence)
             scenario.onActivity { a ->
                 val text = a.controls().filterIsInstance<TextView>().single { it.text.toString() == sentence }.text as Spanned
@@ -189,7 +189,7 @@ class SetupTest {
                 assertTrue(a.button("Sign in with ChatGPT").isShown)
             }
             scenario.awaitText("I'm powered by ChatGPT")
-            scenario.awaitText("While in use, Joyride shares microphone and screen input with ChatGPT.")
+            scenario.awaitText("While in use, Couchdive shares microphone and screen input with ChatGPT.")
             scenario.awaitText("Sign in with ChatGPT")
             scenario.onActivity { a ->
                 val signIn = a.controls().filterIsInstance<SetupView>().single()
@@ -245,7 +245,7 @@ class SetupTest {
                 assertEquals(1, a.controls().filterIsInstance<Button>().count())
                 assertTrue(a.controls().none { it is EditText })
                 val start = a.button("Start")
-                assertEquals("Start Joyride with voice", start.contentDescription)
+                assertEquals("Start Couchdive with voice", start.contentDescription)
                 assertTrue(start.isLongClickable)
                 start.performClick()
                 assertTrue(a.button("Enable app access").isEnabled)
@@ -260,7 +260,7 @@ class SetupTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { a ->
                     if (longPress) assertTrue(a.button("Start").performLongClick())
-                    else assertTrue(a.controls().single { it.contentDescription == "More options" }.performClick())
+                    else assertTrue(a.controls().single { it.contentDescription == "Settings" }.performClick())
                     val settings = a.window.decorView.descendants().filterIsInstance<SettingsView>().single()
                     val texts = settings.descendants().filterIsInstance<TextView>().toList()
                     val labels = texts.map { it.text.toString() }
@@ -304,7 +304,7 @@ class SetupTest {
             val widget = idle.apply(context, FrameLayout(context))
             fun checkIdle() {
                 assertEquals(View.VISIBLE, widget.visibility)
-                assertEquals("Start Joyride", widget.contentDescription)
+                assertEquals("Start Couchdive", widget.contentDescription)
                 assertTrue(widget.hasOnClickListeners())
             }
             checkIdle()
@@ -323,8 +323,8 @@ class SetupTest {
         val provider = AppWidgetManager.getInstance(context).installedProviders
             .single { it.provider.packageName == context.packageName }
         assertEquals(context.getString(R.string.app_name), context.applicationInfo.loadLabel(context.packageManager).toString())
-        assertEquals("Start Joyride", provider.loadLabel(context.packageManager))
-        assertEquals("Start a voice session with Joy.", provider.loadDescription(context).toString())
+        assertEquals("Start Couchdive", provider.loadLabel(context.packageManager))
+        assertEquals("Start a voice session.", provider.loadDescription(context).toString())
         assertEquals(1, provider.targetCellWidth)
         assertEquals(1, provider.targetCellHeight)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

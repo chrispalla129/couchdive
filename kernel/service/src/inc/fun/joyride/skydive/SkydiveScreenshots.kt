@@ -23,6 +23,8 @@ internal class SkydiveScreenshots(private val ax: AccessibilityService) : VideoC
     companion object {
         // Android refuses accessibility screenshots less than 333 ms apart.
         const val INTERVAL_MS = 340L
+        // Android 11 allows one a second.
+        val SHOT_MS = if (android.os.Build.VERSION.SDK_INT < 31) 1_020L else INTERVAL_MS
         // For SkydiveVideoPictures.STILL: take pictures only when asked to and twice a minute besides. In between,
         // resend the last one: without a steady stream of pictures the AI doesn't even answer speech.
         const val STILL_INTERVAL_MS = 30_000L
@@ -88,8 +90,8 @@ internal class SkydiveScreenshots(private val ax: AccessibilityService) : VideoC
         // A screenshot of 4K video stalls the test TV for half a second, and then the player drops frames for about
         // as long to catch up with its sound. So don't take one just because the capture hardware isn't connected yet.
         if (chip?.connecting == true && audio.isMusicActive && SystemClock.uptimeMillis() < chipWaitUntil) return next(50)
-        val regular = last + if (videoPictures() == SkydiveVideoPictures.STILL) STILL_INTERVAL_MS else INTERVAL_MS
-        val wait = maxOf(minOf(regular, due), last + INTERVAL_MS) - SystemClock.uptimeMillis()
+        val regular = last + if (videoPictures() == SkydiveVideoPictures.STILL) STILL_INTERVAL_MS else SHOT_MS
+        val wait = maxOf(minOf(regular, due), last + SHOT_MS) - SystemClock.uptimeMillis()
         if (wait <= 0) return take()
         // Never resend while a picture is due: the AI waits for that one to see what its action did.
         if (due == Long.MAX_VALUE) shown?.let { draw(it) }
@@ -100,7 +102,7 @@ internal class SkydiveScreenshots(private val ax: AccessibilityService) : VideoC
     private fun videoPictures(): SkydiveVideoPictures? {
         val now = if (!audio.isMusicActive) null else SkydiveVideoPictures.pick(
             chip?.ready == true && SystemClock.uptimeMillis() >= chipRefusedUntil, choice, screenshotMs)
-        if (now != way) Log.i("Joyride", "Pictures: ${now ?: "nothing playing"}" +
+        if (now != way) Log.i("Couchdive", "Pictures: ${now ?: "nothing playing"}" +
             if (screenshotMs == Long.MAX_VALUE) "" else " (screenshots take $screenshotMs ms)")
         way = now
         return now

@@ -49,11 +49,11 @@ final class UnwrapShaders {
         void blink(inout vec3 p, inout vec3 n) {
             float lid = pattern.x < 1.5 ? face.x : face.y;
             float arch = .051 * (1. - smoothstep(.1, .63, lid));
-            p.y = .155 + (p.y - .155)*lid + arch*(.25 - pattern.y*pattern.y);
+            p.y = .09 + (p.y - .09)*lid + arch*(.25 - pattern.y*pattern.y);
             n.y /= lid;
             n.x += 2.*arch*pattern.y/.08667*n.y;
             // Slide the eyes along the convex cheek as they lead a head turn.
-            p.z -= .45 * dot(p.xy - vec2(-.17,.155) + .5*face.zw, face.zw);
+            p.z -= .45 * dot(p.xy - vec2(0.,.09) + .5*face.zw, face.zw);
             p.xy += face.zw;
             n.xy += .45*n.z*face.zw;
         }
@@ -79,7 +79,7 @@ final class UnwrapShaders {
             if (part == 3) {
                 float c = cos(scene.y), s = sin(scene.y);
                 mat2 spin = mat2(c,s,-s,c);
-                p.xy = spin*p.xy*.635 + vec2(-.135,.014);
+                p.xy = spin*p.xy*.6 - vec2(0.,.17);
                 n.xy = spin*n.xy;
             }
             if (part < 2 && tear.x > -1.) {
@@ -124,7 +124,8 @@ final class UnwrapShaders {
             pearl += .107*pow(sheen,22.) + vec3(.027,.017,.014)*key;
             pearl += vec3(.18,.18,.21)*pow(1.-facing,3.);
             pearl += vec3(.095,.041,.024)*max(0.,-n.y)*(.3 + .7*facing);
-            return pearl;
+            // Cloth in the seam and the creases sees less of the room.
+            return pearl * (1. - uv.y*vec3(.62,.55,.34));
         }
         """;
 

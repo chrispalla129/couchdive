@@ -59,16 +59,16 @@ internal class SkydiveLink(private val log: (String) -> Unit, private val weakCh
 internal fun eventKinds(json: String) = Regex("\"type\"\\s*:\\s*\"([a-z_.]{1,60})\"").findAll(json)
     .map { it.groupValues[1] }.distinct().joinToString()
 
-/** A TV's own log can be overwritten within minutes, so keep Joyride's lines from recent sessions in a file. */
+/** A TV's own log can be overwritten within minutes, so keep Couchdive's lines from recent sessions in a file. */
 internal class SessionLog(context: Context) : AutoCloseable {
     private val process = try {
-        val file = File(context.getExternalFilesDir(null), "joyride.log")
+        val file = File(context.getExternalFilesDir(null), "couchdive.log")
         if (file.length() > 256 * 1024) file.renameTo(File(file.path + ".old"))
         // Not logcat's own -f: on the test TV it holds lines back and loses them when stopped.
-        ProcessBuilder("logcat", "-v", "time", "-T", "1", "Joyride:V", "*:S")
+        ProcessBuilder("logcat", "-v", "time", "-T", "1", "Couchdive:V", "*:S")
             .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(file)).start()
     } catch (error: Exception) {
-        Log.w("Joyride", "No session log: ${error.javaClass.simpleName}")
+        Log.w("Couchdive", "No session log: ${error.javaClass.simpleName}")
         null
     }
     override fun close() { process?.destroy() }

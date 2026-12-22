@@ -1,5 +1,19 @@
 plugins { id("com.android.application") }
 
+/** Puts the Ripcord phone app inside this one, so the TV can hand it out. */
+abstract class BundleRipcord : DefaultTask() {
+    @get:InputFile abstract val apk: RegularFileProperty
+    @get:OutputDirectory abstract val assets: DirectoryProperty
+    @TaskAction fun copy() { apk.get().asFile.copyTo(assets.file("ripcord.apk").get().asFile, overwrite = true) }
+}
+androidComponents.onVariants { variant ->
+    val bundle = tasks.register<BundleRipcord>("bundle${variant.name.replaceFirstChar(Char::uppercase)}Ripcord") {
+        dependsOn(":ripcord:assembleRelease")
+        apk.set(rootProject.layout.projectDirectory.file("ripcord/build/outputs/apk/release/ripcord-release.apk"))
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(bundle, BundleRipcord::assets)
+}
+
 android {
     namespace = "inc.fun.joyride"
     compileSdk = 37
@@ -9,18 +23,21 @@ android {
     packaging.jniLibs.keepDebugSymbols += "**/*.so"
     defaultConfig {
         applicationId = "inc.fun.joyride"
-        minSdk = 33
+        minSdk = 30
         targetSdk = 37
-        versionCode = 28
-        versionName = "0.1.27"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        versionCode = 31
+        versionName = "0.2.0"
+        // -Pemulator=x86 also runs on Android TV emulators.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") + listOfNotNull(providers.gradleProperty("emulator").orNull) }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     sourceSets.named("main") {
         java.directories.add("../kernel/service/src")
         kotlin.directories.add("../kernel/service/src")
+        kotlin.directories.add("../kernel/phone/src")
         assets.directories.add("../kernel/runtime")
     }
+    androidResources.noCompress += "apk" // Its size must be known before it's sent.
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

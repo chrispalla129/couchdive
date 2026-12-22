@@ -7,9 +7,10 @@ import org.junit.Test
 class SetupFlowTest {
     @Test fun setupOnlyAsksWhatThisDeviceNeeds() {
         val phone = listOf(Page.SIGN_IN, Page.ACCESS)
-        assertEquals(phone, setupPages(tv = false, checked = false))
-        assertEquals(phone + Page.MICROPHONE + Page.BUTTON + Page.VIDEO, setupPages(tv = true, checked = false))
-        assertEquals("a new sign-in doesn't repeat the hardware checks", phone, setupPages(tv = true, checked = true))
+        assertEquals(phone, setupPages(tv = false, checked = false, keys = true))
+        assertEquals(phone + Page.MICROPHONE + Page.BUTTON + Page.VIDEO, setupPages(tv = true, checked = false, keys = false))
+        assertEquals("Android 11 and 12 need help pressing buttons", Page.KEYS, setupPages(tv = true, checked = false, keys = true)[2])
+        assertEquals("a new sign-in doesn't repeat the hardware checks", phone, setupPages(tv = true, checked = true, keys = true))
     }
 
     @Test fun hearsSpeechButNotSteadyNoiseOrAClick() {

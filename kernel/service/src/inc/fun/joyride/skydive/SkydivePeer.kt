@@ -85,6 +85,14 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
 
     fun interrupt() = calls.post("interrupt")
 
+    @Volatile private var phone: PhoneAudio? = null
+    @Volatile private var microphone: JavaAudioDeviceModule? = null
+    /** Takes sound from a phone and leaves the TV's own microphone closed. */
+    fun usePhone(audio: PhoneAudio) {
+        phone = audio
+        microphone?.setAudioRecordEnabled(false)
+    }
+
     /** Takes a TV picture soon; few are taken while a video plays. See [SkydiveScreenshots.refresh]. */
     fun refresh(afterMs: Long = SkydiveScreenshots.SETTLED_MS, again: Boolean = false) {
         (capture as? SkydiveScreenshots)?.refresh(afterMs, again)
@@ -127,12 +135,12 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     private fun logEvent(kinds: String) {
         if (kinds.startsWith("telemetry.") || kinds.startsWith("input.accepted")) return
         val now = SystemClock.uptimeMillis()
-        if (kinds != lastEvent || now - lastEventAt > 2_000) Log.i("Joyride", "AI sent $kinds")
+        if (kinds != lastEvent || now - lastEventAt > 2_000) Log.i("Couchdive", "AI sent $kinds")
         lastEvent = kinds
         lastEventAt = now
     }
 
-    private val link = SkydiveLink({ Log.i("Joyride", it) }) { weak -> main.post { if (!closed) owner.connectionWeak(weak) } }
+    private val link = SkydiveLink({ Log.i("Couchdive", it) }) { weak -> main.post { if (!closed) owner.connectionWeak(weak) } }
     private fun watchConnection() = scope.launch {
         while (!closed) {
             pc?.getStats { if (!closed) link.update(it.statsMap.values) }
@@ -159,7 +167,10 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 val builder = PeerConnectionFactory.builder().setVideoEncoderFactory(encoder)
                     .setVideoDecoderFactory(HardwareVideoDecoderFactory(context))
                 val device = if (voice) JavaAudioDeviceModule.builder(owner.applicationContext)
+                    .setAudioBufferCallback { buffer, _, channels, _, _, at -> phone?.fill(buffer, channels); at }
                     .createAudioDeviceModule() else null
+                microphone = device
+                owner.phoneAudio?.let(::usePhone)
                 val f = try {
                     if (device != null) builder.setAudioDeviceModule(device)
                     builder.createPeerConnectionFactory()
@@ -226,7 +237,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 if (e.usageLimited()) finish(USAGE_LIMIT_MESSAGE)
                 else finish("Skydive HTTP ${e.code} ${e.category}".trimEnd(), e.accessDenied())
             } catch (e: Exception) {
-                Log.w("Joyride", "$stage failed: " + e.javaClass.simpleName)
+                Log.w("Couchdive", "$stage failed: " + e.javaClass.simpleName)
                 finish("$stage failed")
             }
         }

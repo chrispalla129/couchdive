@@ -2,9 +2,11 @@ package inc.`fun`.joyride.skydive
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.InputMethod
+import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.PowerManager
 import android.text.InputType
 import android.view.KeyEvent
@@ -12,6 +14,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.*
 import android.view.inputmethod.EditorInfo
+import androidx.annotation.RequiresApi
 import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.MainActivity
 import inc.`fun`.joyride.StartWidget
@@ -21,16 +24,16 @@ class SkydiveWindows : AccessibilityService() {
         private val VOLUME_KEYS = setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE)
         var instance: SkydiveWindows? = null
             private set
-        // While Joyride's button picker is open, every key goes to the picker.
+        // While Couchdive's button picker is open, every key goes to the picker.
         @Volatile var learning = false
-        // Keys a remote needs for navigating, never offered as the Joyride button.
+        // Keys a remote needs for navigating, never offered as the Couchdive button.
         val RESERVED_KEYS = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_POWER,
             KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE, KeyEvent.KEYCODE_TAB)
         private fun prefs(context: android.content.Context) =
             context.getSharedPreferences("setup", android.content.Context.MODE_PRIVATE)
-        /** The remote button that starts and stops Joyride; KEYCODE_UNKNOWN means none. */
+        /** The remote button that starts and stops Couchdive; KEYCODE_UNKNOWN means none. */
         fun remoteKey(context: android.content.Context) = prefs(context).getInt("remote_key", KeyEvent.KEYCODE_INFO)
         fun setRemoteKey(context: android.content.Context, code: Int) = prefs(context).edit().putInt("remote_key", code).apply()
         fun remoteKeyName(context: android.content.Context): String = when (val code = remoteKey(context)) {
@@ -39,8 +42,22 @@ class SkydiveWindows : AccessibilityService() {
                 .joinToString(" ") { it.lowercase().replaceFirstChar(Char::uppercase) }
         }
     }
+    /** Runs while a phone is paired, or could be because the pairing code is on screen. */
+    internal var phones: PhoneServer? = null
+        private set
+
+    internal fun openToPhones(open: Boolean) {
+        if (open == (phones != null)) return
+        phones?.close()
+        phones = if (!open) null else try { PhoneServer(this) } catch (error: Exception) {
+            android.util.Log.w("Couchdive", "Phone link failed: ${error.javaClass.simpleName}")
+            null
+        }
+    }
+
     override fun onServiceConnected() {
         instance = this
+        if (PhoneServer.phone(this) != null) openToPhones(true)
         // Restore Joy if Android killed the previous process before the session could end.
         StartWidget.refresh(this)
         MainActivity.update()
@@ -50,15 +67,16 @@ class SkydiveWindows : AccessibilityService() {
         binding = null
         instance = null
         SkydiveForeground.active?.end()
+        openToPhones(false)
         MainActivity.update()
         return super.onUnbind(intent)
     }
     override fun onInterrupt() { SkydiveForeground.active?.end() }
 
-    // The remote's mic button goes straight to Google's assistant, so a spare button starts or stops Joyride.
+    // The remote's mic button goes straight to Google's assistant, so a spare button starts or stops Couchdive.
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val key = remoteKey(this)
-        // A press from a real remote (not one Joyride injected) means the viewer is taking over, except volume.
+        // A press from a real remote (not one Couchdive injected) means the viewer is taking over, except volume.
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.keyCode != key &&
             event.keyCode !in VOLUME_KEYS &&
             event.deviceId != android.view.KeyCharacterMap.VIRTUAL_KEYBOARD && event.device?.isVirtual == false)
@@ -109,6 +127,10 @@ class SkydiveWindows : AccessibilityService() {
 
     internal fun clearBinding() { binding = null }
 
+    /** Android 13 lets this service type into a field directly; before that it can only replace its text. */
+    internal val ime get() = if (Build.VERSION.SDK_INT >= 33) inputMethod else null
+
+    @RequiresApi(33)
     override fun onCreateInputMethod() = object : InputMethod(this) {
         override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
             super.onStartInput(attribute, restarting)
@@ -127,6 +149,7 @@ class SkydiveWindows : AccessibilityService() {
 
     data class Target(val id: Int, val app: String, val keyboard: Int?, val editor: AccessibilityNodeInfo?,
                       val input: Binding? = null)
+    @SuppressLint("NewApi") // A binding, and so its input method, only exists from Android 13.
     fun target(): Target? {
         if (instance !== this || getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked ||
             !getSystemService(PowerManager::class.java)!!.isInteractive) return null
@@ -139,7 +162,7 @@ class SkydiveWindows : AccessibilityService() {
         if (focused.type != AccessibilityWindowInfo.TYPE_APPLICATION && root == null) return null
         val input = if (root == null) {
             val bound = binding ?: return null
-            val ime = inputMethod ?: return null
+            val ime = ime ?: return null
             val info = ime.currentInputEditorInfo ?: return null
             if (!focused.isActive || !ime.currentInputStarted || ime.currentInputConnection == null ||
                 !bound.matches(focused.id, info.packageName, info.inputType)) return null

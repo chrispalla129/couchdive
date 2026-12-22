@@ -74,7 +74,7 @@ class LoopbackTest {
         }, { stamp.completeExceptionally(IllegalStateException("Encoder failed")) })
         assertTrue("No hardware encoder", encoder.supportedCodecs.isNotEmpty())
         val factory = PeerConnectionFactory.builder().setVideoEncoderFactory(encoder)
-            .setVideoDecoderFactory(HardwareVideoDecoderFactory(egl.eglBaseContext)).createPeerConnectionFactory()
+            .setVideoDecoderFactory(AnyDecoderFactory(egl.eglBaseContext)).createPeerConnectionFactory()
         val observer = PeerEvents()
         val receiver = object : PeerEvents() {
             override fun onTrack(transceiver: RtpTransceiver) {
@@ -116,7 +116,7 @@ class LoopbackTest {
                 calls.post("start", JSONObject().put("id","demo").put("task","type").put("ink",true))
                 Description().also { a.setRemoteDescription(it, b.localDescription) }.await()
                 opened.await()
-                Log.i("Joyride", "Test channel open")
+                Log.i("Couchdive", "Test channel open")
                 server.text("""{"type":"session.created","session":{"id":"demo"}}""")
                 client.text(sent.receive())
                 val request = JSONObject(messages.receive())
@@ -124,7 +124,7 @@ class LoopbackTest {
                 server.text(JSONObject().put("type","input.accepted").put("delivery","inference_transport")
                     .put("client_event_id",request.getString("event_id")).toString())
                 ready.await()
-                Log.i("Joyride", "Test typed handshake complete")
+                Log.i("Couchdive", "Test typed handshake complete")
                 source.capturerObserver.onCapturerStarted(true)
                 val frames = launch {
                     while (isActive && !decoded.isCompleted) {
@@ -135,7 +135,7 @@ class LoopbackTest {
                     }
                 }
                 val time = stamp.await()
-                Log.i("Joyride", "Test encoded picture")
+                Log.i("Couchdive", "Test encoded picture")
                 decoded.await()
                 frames.cancelAndJoin()
                 val first = SystemClock.elapsedRealtime()
@@ -154,7 +154,7 @@ class LoopbackTest {
                 client.text(sent.receive())
                 val result = JSONObject(messages.receive()).getJSONArray("results").getJSONObject(0)
                 assertEquals("succeeded", result.getString("status"))
-                Log.i("Joyride", "Test first decode ${first-started} ms, command round trip ${SystemClock.elapsedRealtime()-first} ms")
+                Log.i("Couchdive", "Test first decode ${first-started} ms, command round trip ${SystemClock.elapsedRealtime()-first} ms")
                 server.text(command.replace("\"1\"","\"2\"").replace("seq\":1", "seq\":2"))
                 client.text(sent.receive())
                 assertEquals("skipped", JSONObject(messages.receive()).getJSONArray("results").getJSONObject(0).getString("status"))

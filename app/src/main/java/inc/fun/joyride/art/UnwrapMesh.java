@@ -174,55 +174,82 @@ final class UnwrapMesh {
         return m;
     }
 
-    // Counter-clockwise cubics around a rounded navigation arrow. The inside corner
-    // curves inward between the two feet. The eyes sit over the fullest part.
-    private static final float[][] RIM = {
-        {-.88f, .54f, -.80f, .15f, -.64f,-.40f, -.50f,-.74f},
-        {-.50f,-.74f, -.39f,-1.01f, -.15f,-.98f, -.04f,-.76f},
-        {-.04f,-.76f,  .04f,-.60f, .10f,-.45f, .16f,-.32f},
-        { .16f,-.32f,  .20f,-.23f, .25f,-.19f, .35f,-.16f},
-        { .35f,-.16f,  .51f,-.11f, .65f,-.08f, .78f,-.04f},
-        { .78f,-.04f, 1.02f, .04f, .99f, .30f, .78f, .41f},
-        { .78f, .41f,  .48f, .57f,-.17f, .81f,-.55f, .90f},
-        {-.55f, .90f, -.79f, .96f,-.94f, .84f,-.88f, .54f}
-    };
-    private static final float CX = -.17f, CY = .155f;
-    private static final int STEPS = 16, LONGITUDE = STEPS * RIM.length, LATITUDE = 40;
+    /** The middle of the character's face. The shader blinks and glances around the same point. */
+    static final float FACE_Y = .09f;
+    private static final int LONGITUDE = 128, LATITUDE = 64, CORD_ROWS = 12;
+    private static final double SIZE = .82, PINCH = .15, PLUMP = .44, CORD = .036, ROLL = -.13;
 
-    private static float bezier(float[] p, int axis, float t) {
-        float u = 1 - t;
-        return u*u*u*p[axis] + 3*u*u*t*p[axis+2] + 3*u*t*t*p[axis+4] + t*t*t*p[axis+6];
-    }
-
-    /** Inflate the outline around the face. Use the same immutable geometry in all scenes. */
+    /** Use the same immutable geometry in all scenes. */
     private static final UnwrapMesh CURSOR = makeCursor();
     static UnwrapMesh cursor() { return CURSOR; }
 
+    /** Height of the cushion over (x, y) on the unit square it is sewn from, with creases running in from the corners. */
+    private static double plump(double x, double y) {
+        double fill = max(0, (1 - x*x) * (1 - y*y));
+        return PLUMP * pow(fill, .56) - crease(x, y) * min(1, 6 * fill);
+    }
+
+    private static double crease(double x, double y) {
+        double a = 1 - abs(x), b = 1 - abs(y), d = hypot(a, b);
+        return .021 * exp(-pow((d - .36) / .19, 2)) * cos(8 * (atan2(b, a) - PI/4));
+    }
+
+    /** A throw cushion: two puffed squares with drawn-out corners, sewn together with a cord around the seam. It is turned
+     *  a little, so one corner points up and left, while the eyes stay level. */
     private static UnwrapMesh makeCursor() {
         UnwrapMesh mesh = new UnwrapMesh(LONGITUDE, LATITUDE, 3);
+        double c = cos(ROLL), s = sin(ROLL);
+        int face = (LATITUDE - CORD_ROWS) / 2;
         for (int i = 0; i <= LONGITUDE; i++) {
-            float[] curve = RIM[(i / STEPS) % RIM.length];
-            float t = (i % STEPS) / (float) STEPS;
-            float dx = bezier(curve, 0, t) - CX, dy = bezier(curve, 1, t) - CY;
             double lon = 2 * PI * i / LONGITUDE;
+            // Most of the points go to the corners, where the outline turns.
+            double turn = lon + .2 * sin(4 * lon);
+            double[] rim = square(turn), before = sew(square(turn - .003), 1), after = sew(square(turn + .003), 1);
+            double nx = after[1] - before[1], ny = before[0] - after[0], n = hypot(nx, ny);
             for (int j = 0; j <= LATITUDE; j++) {
+                int fromBack = min(j, LATITUDE - j), side = j < LATITUDE - j ? -1 : 1;
+                double x, y, z, shade = 0;
+                if (fromBack < face) {
+                    // Rows bunch up towards the seam, where the cloth turns down steeply.
+                    double r = sin(PI/2 * fromBack / face);
+                    double[] p = sew(rim, r);
+                    x = p[0]; y = p[1]; z = side * plump(r * rim[0], r * rim[1]);
+                    double seam = (1 - r) / .055;
+                    shade = .62 * exp(-seam * seam) + 9 * max(0, crease(r * rim[0], r * rim[1]));
+                } else {
+                    double around = 2.25 * (j - LATITUDE / 2.) / (CORD_ROWS / 2.);
+                    double[] p = sew(rim, 1);
+                    double out = CORD * (.55 + cos(around));
+                    x = p[0] + nx / n * out; y = p[1] + ny / n * out; z = CORD * sin(around);
+                    shade = .62 * pow(abs(around) / 2.25, 6);
+                }
+                mesh.point(0, i, j, (float) (x*c - y*s), (float) (x*s + y*c), (float) z, 0, (float) min(1, shade));
                 double lat = PI * (j / (double) LATITUDE - .5);
-                float z = (float) sin(lat), r = (float) cos(lat);
-                float depth = .5f + (.22f - .18f * (dx*dx + dy*dy)) * r*r;
-                mesh.point(0, i, j, CX + dx*r, CY + dy*r, depth*z, 0, 0);
-                float x = (float) cos(lon) * r, y = (float) sin(lon) * r;
+                float ez = (float) sin(lat), ex = (float) (cos(lon) * cos(lat)), ey = (float) (sin(lon) * cos(lat));
                 for (int eye = 1; eye <= 2; eye++) {
-                    mesh.point(eye, i, j, CX + (eye == 1 ? -.185f : .185f) + x*.087f,
-                        CY + y*.137f, .49f + z*.060f, eye, x);
+                    mesh.point(eye, i, j, (eye == 1 ? -.185f : .185f) + ex*.092f,
+                        FACE_Y + ey*.145f, (float) (PLUMP * .945) + ez*.060f, eye, ex);
                 }
             }
         }
-        for (int s = 0; s < 3; s++) mesh.normals(s, 1, true);
+        for (int sheet = 0; sheet < 3; sheet++) mesh.normals(sheet, 1, true);
         return mesh;
     }
 
+    /** Around a square with slightly rounded corners. */
+    private static double[] square(double angle) {
+        double r = pow(pow(abs(cos(angle)), 9) + pow(abs(sin(angle)), 9), -1/9.);
+        return new double[] {r * cos(angle), r * sin(angle)};
+    }
+
+    /** Stuffing pulls the sides in and leaves the corners out. */
+    private static double[] sew(double[] rim, double r) {
+        double x = r * rim[0], y = r * rim[1];
+        return new double[] {SIZE * x * (1 - PINCH * (1 - y*y)), SIZE * y * (1 - PINCH * (1 - x*x))};
+    }
+
     /** Project a sparse sample of the actual shell onto the floor normal. Unlike a
-     * sphere the cursor has different contact heights on its tip and either foot. */
+     * sphere the cursor has different contact heights on its corners and sides. */
     static float support(float[] rotation, float squash, float taper) {
         float low = 0;
         for (int j = 0; j <= LATITUDE; j += 2) for (int i = 0; i < LONGITUDE; i += 4) {

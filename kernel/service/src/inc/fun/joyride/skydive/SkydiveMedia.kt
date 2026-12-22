@@ -9,7 +9,7 @@ import android.media.session.PlaybackState
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 
-/** Only here so Android lets Joyride read media sessions; it ignores notifications. Enabled once over adb. */
+/** Only here so Android lets Couchdive read media sessions; it ignores notifications. Enabled once over adb. */
 class MediaListener : NotificationListenerService()
 
 /** What's playing and seeking, for the TV's tv_media tool. */
