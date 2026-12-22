@@ -321,6 +321,7 @@ internal class SetupView(
         orientation = VERTICAL
         setPagePadding(top = context.dp(4))
         clipToPadding = false // The Back button sits in the padding; keep its focus ring whole.
+        clipChildren = false
         addView(context.pageHeader(step, back), MATCH_PARENT, context.dp(48))
         addView(heading, MATCH_PARENT, WRAP_CONTENT)
         kind = if (access) SkyView.Scene.ACCESS else SkyView.Scene.SIGN_IN

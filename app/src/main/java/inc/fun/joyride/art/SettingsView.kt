@@ -25,7 +25,8 @@ internal class SettingsView(context: Context, title: String, back: () -> Unit, p
     init {
         orientation = VERTICAL
         setPagePadding(top = context.dp(4))
-        clipToPadding = false
+        clipToPadding = false // The Back button sits in the padding; keep its focus ring whole.
+        clipChildren = false
         addView(context.pageHeader(step, back), MATCH_PARENT, context.dp(48))
         addView(context.title(title).apply { gravity = Gravity.START }, MATCH_PARENT, WRAP_CONTENT)
         addView(rows, MATCH_PARENT, WRAP_CONTENT)
